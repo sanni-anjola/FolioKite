@@ -26,7 +26,7 @@ pnpm dev
 
 Run `pnpm desktop` for a release build in `target/release/bundle/`. On macOS and Windows the prebuild step stages native dependencies into the app. The Debian package depends on system qpdf, Tesseract and English OCR data. The optional `pnpm dev:web` starts a browser UI test adapter. It supports preview and rotation with a 64 MiB input limit and does not represent the desktop processing path.
 
-`pnpm package:local` also creates a disk image or installer with checksums and notices in `output/desktop/M5`. Pass another folder to keep an earlier build. A Mac build requires the macOS version its Homebrew engines were built for or newer, usually the version you build on. CI uses macOS 15.
+`pnpm package:local` also creates a disk image or installer with checksums and notices in `output/desktop/M5`. Pass another folder to keep an earlier build. A Mac build requires the macOS version its Homebrew engines were built for or newer, usually the version you build on. CI builds on macOS 15 and prints the exact minimum, which was 15.8.2 on the first run. Check that `.github/release-notes.md` still matches before publishing.
 
 ## Release
 

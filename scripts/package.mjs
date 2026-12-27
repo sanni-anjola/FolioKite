@@ -43,9 +43,10 @@ try {
     run('codesign', '--verify', '--deep', '--strict', app)
     run(
       'lipo',
+      // Older Xcode versions need the file before the command.
+      join(app, 'Contents/MacOS/foliokite'),
       '-verify_arch',
       process.arch === 'x64' ? 'x86_64' : 'arm64',
-      join(app, 'Contents/MacOS/foliokite'),
     )
     symlinkSync('/Applications', join(folder, 'Applications'))
     run(

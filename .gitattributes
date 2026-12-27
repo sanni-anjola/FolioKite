@@ -1,0 +1,4 @@
+# Keep the same bytes on every system. The sample PDF looks like text to Git,
+# and changing its line endings would damage it.
+* text=auto eol=lf
+*.pdf binary

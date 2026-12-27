@@ -783,6 +783,7 @@ checksum = "77ce24cb58228fbb8aa041425bb1050850ac19177686ea6e0f41a70416f56fdb"
 name = "foliokite"
 version = "0.1.0"
 dependencies = [
+ "dunce",
  "foliokite-core",
  "foliokite-engines",
  "serde",
@@ -805,6 +806,7 @@ version = "0.1.0"
 dependencies = [
  "base64 0.22.1",
  "crc32fast",
+ "dunce",
  "flate2",
  "foliokite-core",
  "fs2",

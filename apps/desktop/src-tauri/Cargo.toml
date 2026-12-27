@@ -14,3 +14,4 @@ serde.workspace = true
 serde_json.workspace = true
 foliokite-core = { path = "../../../crates/core" }
 foliokite-engines = { path = "../../../crates/engines" }
+dunce = "1"

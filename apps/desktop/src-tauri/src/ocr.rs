@@ -3,11 +3,7 @@ use foliokite_engines::document::ocr::{Engine, Input, Job, MISSING, Summary, Wor
 use tauri::ipc::{InvokeBody, Request};
 
 pub(super) fn local_engine(app: &AppHandle) -> Result<Engine> {
-    let resources = app
-        .path()
-        .resource_dir()
-        .map_err(|_| MISSING)?
-        .join("engine");
+    let resources = engines(app).ok_or(MISSING)?;
     let resources = if cfg!(windows) {
         resources.join("ocr")
     } else {

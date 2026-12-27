@@ -2,7 +2,7 @@ FolioKite works with PDFs offline. Your files stay on your device. Intel Macs ar
 
 | Your computer | File ending in |
 | --- | --- |
-| Mac with Apple silicon (M1 or newer), macOS 15 or newer | `macos-arm64.dmg` |
+| Mac with Apple silicon (M1 or newer), macOS 15.8.2 or newer | `macos-arm64.dmg` |
 | Windows 10 or 11 | `windows-x64-setup.exe` |
 | Ubuntu 24.04 or a compatible Debian-based system | `linux-x64.deb` |
 

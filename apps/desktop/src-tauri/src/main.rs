@@ -75,14 +75,18 @@ impl Session {
     }
 }
 
+/// Where the bundled engines live. Tauri returns a \\?\ path on Windows, and
+/// the engines would read its question mark as a wildcard in arguments.
+fn engines(app: &AppHandle) -> Option<PathBuf> {
+    let dir = app.path().resource_dir().ok()?;
+    Some(dunce::simplified(&dir).join("engine"))
+}
+
 fn engine(app: &AppHandle) -> Result<PathBuf> {
-    let dir = app
-        .path()
-        .resource_dir()
-        .map_err(|_| "Cannot find app resources.")?;
+    let dir = engines(app).ok_or("Cannot find app resources.")?;
     let name = if cfg!(windows) { "qpdf.exe" } else { "qpdf" };
     let mut candidates = Vec::new();
-    candidates.push(dir.join("engine").join(name));
+    candidates.push(dir.join(name));
     #[cfg(all(target_os = "macos", debug_assertions))]
     candidates.extend([
         "/opt/homebrew/bin/qpdf".into(),

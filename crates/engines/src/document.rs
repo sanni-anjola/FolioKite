@@ -140,9 +140,9 @@ impl Document {
     }
 
     pub fn open(engine: PathBuf, path: PathBuf, cancel: &AtomicBool) -> Result<Self> {
-        let path = path
-            .canonicalize()
-            .map_err(|_| "This file is unavailable.")?;
+        // Windows canonical paths start with \\?\. qpdf treats that question mark
+        // as a wildcard and then cannot find the file, so use the plain form.
+        let path = dunce::canonicalize(path).map_err(|_| "This file is unavailable.")?;
         if !path.is_file()
             || !path
                 .extension()
