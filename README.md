@@ -25,13 +25,13 @@ FolioKite always saves a new file and never changes your original. It has no acc
 
 ## Install
 
-Get the file for your computer from the [Releases page](https://github.com/sanni-anjola/FolioKite/releases). FolioKite is in beta, so please [report anything that goes wrong](https://github.com/sanni-anjola/FolioKite/issues).
+Choose the download for your computer. Older versions are on the [Releases page](https://github.com/sanni-anjola/FolioKite/releases). FolioKite is in beta, so please [report anything that goes wrong](https://github.com/sanni-anjola/FolioKite/issues).
 
-| Your computer | File ending in |
+| Your computer | Download |
 | --- | --- |
-| Mac with Apple silicon (M1 or newer), macOS 15.8.2 or newer | `macos-arm64.dmg` |
-| Windows 10 or 11, 64-bit | `windows-x64-setup.exe` |
-| Ubuntu 24.04 or a compatible system, 64-bit | `linux-x64.deb` |
+| Mac with Apple silicon (M1 or newer), macOS 15.8.2 or newer | [Download for Mac](https://github.com/sanni-anjola/FolioKite/releases/download/v0.1.0-beta.1/FolioKite-0.1.0-beta.1-macos-arm64.dmg) (17 MB) |
+| Windows 10 or 11, 64-bit | [Download for Windows](https://github.com/sanni-anjola/FolioKite/releases/download/v0.1.0-beta.1/FolioKite-0.1.0-beta.1-windows-x64-setup.exe) (25 MB) |
+| Ubuntu 24.04 or a compatible system, 64-bit | [Download for Linux](https://github.com/sanni-anjola/FolioKite/releases/download/v0.1.0-beta.1/FolioKite-0.1.0-beta.1-linux-x64.deb) (7 MB) |
 
 Intel Macs aren't supported yet.
 

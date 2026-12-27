@@ -2,11 +2,11 @@ FolioKite works with PDFs offline. Your files stay on your computer.
 
 **This is a beta.** Keep your original files and check important results. If something goes wrong, [open an issue](https://github.com/sanni-anjola/FolioKite/issues) and say which system you use. Please don't attach private documents, because issues are public.
 
-| Your computer | File ending in |
+| Your computer | Download |
 | --- | --- |
-| Mac with Apple silicon (M1 or newer), macOS 15.8.2 or newer | `macos-arm64.dmg` |
-| Windows 10 or 11, 64-bit | `windows-x64-setup.exe` |
-| Ubuntu 24.04 or a compatible system, 64-bit | `linux-x64.deb` |
+| Mac with Apple silicon (M1 or newer), macOS 15.8.2 or newer | [Download for Mac](https://github.com/sanni-anjola/FolioKite/releases/download/v{version}/FolioKite-{version}-macos-arm64.dmg) (17 MB) |
+| Windows 10 or 11, 64-bit | [Download for Windows](https://github.com/sanni-anjola/FolioKite/releases/download/v{version}/FolioKite-{version}-windows-x64-setup.exe) (25 MB) |
+| Ubuntu 24.04 or a compatible system, 64-bit | [Download for Linux](https://github.com/sanni-anjola/FolioKite/releases/download/v{version}/FolioKite-{version}-linux-x64.deb) (7 MB) |
 
 Intel Macs aren't supported yet.
 
@@ -28,4 +28,4 @@ Run `sudo apt install ./FolioKite-*-linux-x64.deb` in your downloads folder, the
 
 After installing, choose **Check installation** on the home screen to confirm that the PDF and OCR tools work.
 
-Each installer comes with a `.sha256` file to verify the download and a `NOTICES.txt` file with third-party licenses and where to get the source code.
+Under **Assets** below, each installer also has a `.sha256` file to verify the download and a `NOTICES.txt` file with third-party licenses and where to get the source code.
