@@ -18,6 +18,7 @@ jobs:
         # prebuilt engines for Intel Macs, so those need a separate build.
         os: [macos-15, windows-latest, ubuntu-24.04]
     runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
       - uses: pnpm/action-setup@v4
@@ -41,6 +42,10 @@ jobs:
           if (!$exe) { throw "Cannot find qpdf binary" }
           "QPDF_BIN=$($exe.DirectoryName)" >> $env:GITHUB_ENV
           $exe.DirectoryName >> $env:GITHUB_PATH
+          # The Tesseract installer downloads this file itself and ignores errors.
+          $data = "$env:ProgramFiles\Tesseract-OCR\tessdata\eng.traineddata"
+          Invoke-WebRequest https://raw.githubusercontent.com/tesseract-ocr/tessdata_fast/4.1.0/eng.traineddata -OutFile $data -MaximumRetryCount 5 -RetryIntervalSec 5
+          if ((Get-FileHash $data -Algorithm SHA256).Hash -ne '7d4322bd2a7749724879683fc3912cb542f19906c83bcc1a52132556427170b2') { throw "Unexpected English OCR data" }
       - run: pnpm install --frozen-lockfile
       - run: node scripts/engine.mjs
       - run: pnpm typecheck
@@ -81,14 +86,16 @@ jobs:
       # package asks for everything it needs.
       - name: Install the package on a bare Ubuntu system
         if: runner.os == 'Linux'
+        timeout-minutes: 10
+        # xvfb-run hangs as a container's first process, so --init takes that role.
         run: |
-          docker run --rm -v "$PWD/output/desktop/M5/linux-x64:/pkg:ro" ubuntu:24.04 bash -euc '
+          docker run --rm --init -v "$PWD/output/desktop/M5/linux-x64:/pkg:ro" ubuntu:24.04 bash -euc '
             export DEBIAN_FRONTEND=noninteractive
             apt-get update -q
             apt-get install -yq --no-install-recommends /pkg/*.deb
             test -s /usr/lib/FolioKite/THIRD-PARTY-NOTICES.txt
             apt-get install -yq --no-install-recommends xvfb xauth
-            xvfb-run -a foliokite --check-install'
+            timeout 120 xvfb-run -a foliokite --check-install'
       - name: Install the package and check its engines
         if: runner.os == 'Windows'
         shell: pwsh
