@@ -1,13 +1,29 @@
-FolioKite works with PDFs offline. Your files stay on your device. Intel Macs aren’t supported yet.
+FolioKite works with PDFs offline. Your files stay on your computer.
 
 | Your computer | File ending in |
 | --- | --- |
 | Mac with Apple silicon (M1 or newer), macOS 15.8.2 or newer | `macos-arm64.dmg` |
-| Windows 10 or 11 | `windows-x64-setup.exe` |
-| Ubuntu 24.04 or a compatible Debian-based system | `linux-x64.deb` |
+| Windows 10 or 11, 64-bit | `windows-x64-setup.exe` |
+| Ubuntu 24.04 or a compatible system, 64-bit | `linux-x64.deb` |
 
-**Mac:** open the download and drag FolioKite to Applications. This build isn’t notarized by Apple, so macOS blocks it the first time you open it. If you trust this download, open System Settings → Privacy & Security, scroll down and choose **Open Anyway** for FolioKite.
+Intel Macs aren't supported yet.
 
-**Windows:** this build isn’t code signed, so SmartScreen may show a warning. Setup only needs an internet connection if Microsoft WebView2 is missing.
+**Mac**
+
+1. Open the download and drag FolioKite to Applications.
+2. Open FolioKite. This build isn't notarized by Apple, so macOS blocks it the first time. Choose **Done**.
+3. If you trust this download, open **System Settings → Privacy & Security**, scroll down and choose **Open Anyway**.
+
+**Windows**
+
+1. Run the setup file. It doesn't need an administrator.
+2. This build isn't code signed, so Windows may show a warning. If you trust this download, choose **More info → Run anyway**.
+3. Open FolioKite from the Start menu. Setup needs the internet only if Microsoft WebView2 is missing.
+
+**Linux**
+
+Run `sudo apt install ./FolioKite-*-linux-x64.deb` in your downloads folder, then open FolioKite from your app menu.
 
 After installing, choose **Check installation** on the home screen to confirm that the PDF and OCR tools work.
+
+Each installer comes with a `.sha256` file to verify the download and a `NOTICES.txt` file with third-party licenses and where to get the source code.

@@ -20,7 +20,33 @@ pub(super) struct Reading {
     pub extra: u8,
 }
 
+/// Words below this confidence are marked in the transcript.
+const DOUBTFUL: u8 = 80;
+/// Share of doubtful text that makes a page look hard to read. Clean test scans
+/// stayed below 0.10. Most badly damaged ones rose above 0.13, but a few with
+/// many errors did not, and confidence rarely points out a single misread word.
+/// Use this to order pages, never to tell people that a page is correct.
+pub(super) const UNCLEAR: f64 = 0.12;
+
 impl Reading {
+    /// Share of letters and digits that belong to doubtful words.
+    pub fn doubt(&self) -> f64 {
+        let size = |w: &Word| {
+            w.text
+                .chars()
+                .filter(|c| c.is_alphanumeric())
+                .count()
+                .max(1)
+        };
+        let total: usize = self.words.iter().map(size).sum();
+        let doubtful: usize = self
+            .words
+            .iter()
+            .filter(|w| w.confidence < DOUBTFUL)
+            .map(size)
+            .sum();
+        doubtful as f64 / total.max(1) as f64
+    }
     fn quality(&self) -> f64 {
         if self.words.is_empty() {
             return 0.;
@@ -237,6 +263,27 @@ impl Job {
 mod tests {
     use super::*;
     #[test]
+    fn a_few_doubtful_words_do_not_make_a_page_unclear() {
+        let page = |doubtful: usize| Reading {
+            words: (0..100)
+                .map(|i| Word {
+                    text: "word".into(),
+                    confidence: if i < doubtful { 79 } else { 80 },
+                    line: 1,
+                    x: 0.,
+                    y: 0.,
+                    width: 0.1,
+                    height: 0.1,
+                })
+                .collect(),
+            extra: 0,
+        };
+        assert_eq!(page(0).doubt(), 0.);
+        assert!(page(9).doubt() > 0. && page(9).doubt() < UNCLEAR);
+        assert!(page(13).doubt() >= UNCLEAR);
+        assert_eq!(Reading::default().doubt(), 0.);
+    }
+    #[test]
     fn bounded_boxes_and_display_rotation() {
         let tsv=b"level\tpage_num\n4\t1\n5\t1\t1\t1\t1\t1\t20\t50\t30\t20\t0.0\tNote\n5\t1\t1\t1\t1\t2\t90\t50\t30\t20\t91.0\tOutside";
         let mut reading = parse(tsv, 100, 200, 1).unwrap();
@@ -249,6 +296,7 @@ mod tests {
             (word.x, word.y, word.width, word.height),
             (0.25, 0.5, 0.1, 0.3)
         );
+        assert_eq!(reading.doubt(), 1.);
         assert!(parse(b"bad data", 100, 200, 0).is_err());
         assert!(parse(b"level\tpage_num\n5\t1", 100, 200, 0).is_err());
     }

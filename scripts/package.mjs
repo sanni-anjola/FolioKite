@@ -14,11 +14,11 @@ import {
   writeFileSync,
 } from 'node:fs'
 import { join, resolve } from 'node:path'
-import { notices } from './notices.mjs'
+import { FILE } from './notices.mjs'
 
 const run = (exe, ...args) => execFileSync(exe, args, { stdio: 'inherit', timeout: 240000 })
-const config = JSON.parse(readFileSync('apps/desktop/src-tauri/tauri.conf.json', 'utf8'))
-const { version } = config
+const meta = execFileSync('cargo', ['metadata', '--locked', '--no-deps', '--format-version', '1'])
+const { version } = JSON.parse(meta).packages.find((pkg) => pkg.name === 'foliokite')
 const os = { darwin: 'macos', win32: 'windows', linux: 'linux' }[process.platform]
 if (!os || !(os === 'macos' ? ['x64', 'arm64'] : ['x64']).includes(process.arch))
   throw Error('Unsupported platform')
@@ -87,7 +87,7 @@ try {
       throw Error('Invalid Windows installer')
   }
   const notice = name + '-NOTICES.txt'
-  writeFileSync(join(out, notice), notices())
+  copyFileSync(FILE, join(out, notice))
   copyFileSync(candidate, installer)
   const sums = []
   for (const file of [name + suffix, notice]) {

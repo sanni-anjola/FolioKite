@@ -82,7 +82,10 @@ export interface OcrSummary {
   words: number
   existing: number[]
   empty: number[]
+  /** Pages with marked words, worst first. */
   uncertain: number[]
+  /** How many of those were hard to read as a whole. */
+  unclear: number
 }
 export type OcrResult = { output: Output | null; summary: OcrSummary }
 export interface OcrTools {

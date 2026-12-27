@@ -46,7 +46,8 @@ async function open(page: Page, pause = false) {
                   words: allText ? 0 : 168,
                   existing: [2],
                   empty: [],
-                  uncertain: allText ? [] : [3],
+                  uncertain: allText ? [] : (host.uncertain ?? [3, 1]),
+                  unclear: allText ? 0 : (host.unclear ?? 1),
                 },
               }
             }
@@ -111,7 +112,9 @@ test('OCR sorts and deduplicates ranges, skips text, renders only fallback pages
   await button(page, 'Result').click()
   await button(page, 'Next page').click()
   await expect(panel.getByText(/Existing text preserved/)).toBeVisible()
-  await button(page, 'Check 1 page').click()
+  await expect(panel.getByText('1 page hard to read.')).toBeVisible()
+  await expect(panel.getByText('2 pages with less certain words, marked in gold.')).toBeVisible()
+  await button(page, 'Next page to check').click()
   await expect(page.getByLabel('Page number')).toHaveValue('3')
   await button(page, 'Save searchable copy').click()
   await expect(page.getByText(/Saved Records-searchable/)).toBeVisible()
@@ -135,4 +138,17 @@ test('OCR permits navigation while running and releases the job on cancel', asyn
   await button(page, 'Run OCR').click()
   await expect(page.getByText('Already searchable')).toBeVisible()
   await expect(button(page, 'Save searchable copy')).toHaveCount(0)
+})
+test('OCR review visits the least certain pages first and always reaches marked words', async ({
+  page,
+}) => {
+  await open(page)
+  await page.evaluate(() => Object.assign(window, { uncertain: [9, 4, 7], unclear: 0 }))
+  await button(page, 'Run OCR').click()
+  await expect(page.getByText('3 pages with less certain words, marked in gold.')).toBeVisible()
+  await expect(page.getByText(/hard to read/)).toHaveCount(0)
+  for (const n of ['9', '4', '7', '9']) {
+    await button(page, 'Next page to check').click()
+    await expect(page.getByLabel('Page number')).toHaveValue(n)
+  }
 })

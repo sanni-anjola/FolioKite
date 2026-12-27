@@ -149,8 +149,16 @@ export function OcrPanel({
       }
     })
   }
+  // Hard-to-read pages, then pages without text, then the rest. Worst first.
   const review = useMemo(
-    () => (summary ? [...summary.uncertain, ...summary.empty].sort((a, b) => a - b) : []),
+    () =>
+      summary
+        ? [
+            ...summary.uncertain.slice(0, summary.unclear),
+            ...summary.empty,
+            ...summary.uncertain.slice(summary.unclear),
+          ]
+        : [],
     [summary],
   )
   return (
@@ -202,12 +210,20 @@ export function OcrPanel({
               {!!summary.empty.length && (
                 <small>No text recognized on {pagesLabel(summary.empty.length)}.</small>
               )}
+              {output && !!summary.unclear && (
+                <small>{pagesLabel(summary.unclear)} hard to read. Compare with the scan.</small>
+              )}
+              {output && !!summary.uncertain.length && (
+                <small>
+                  {pagesLabel(summary.uncertain.length)} with less certain words, marked in gold.
+                </small>
+              )}
               {output && !!review.length && (
                 <button
                   className="ocrLink"
-                  onClick={() => go(review.find((n) => n > page) ?? review[0])}
+                  onClick={() => go(review[(review.indexOf(page) + 1) % review.length])}
                 >
-                  Check {pagesLabel(review.length)} <ChevronRight />
+                  Next page to check <ChevronRight />
                 </button>
               )}
             </div>

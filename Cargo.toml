@@ -2,6 +2,10 @@
 members = ["crates/core", "crates/engines", "apps/desktop/src-tauri"]
 resolver = "3"
 
+# The only place to set the app version.
+[workspace.package]
+version = "0.1.0"
+
 [workspace.dependencies]
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"

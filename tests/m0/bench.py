@@ -1,4 +1,4 @@
-"""Measure native compression on macOS/Linux. See docs/M0.md for the test protocol."""
+"""Measure native compression on macOS/Linux. See docs/notes/M0.md for the test protocol."""
 import argparse
 import json
 import os

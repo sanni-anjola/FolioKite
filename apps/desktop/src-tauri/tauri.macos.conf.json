@@ -1,1 +1,7 @@
-{ "bundle": { "resources": ["engine/"], "targets": ["app"], "macOS": { "signingIdentity": "-" } } }
+{
+  "bundle": {
+    "resources": ["engine/", "THIRD-PARTY-NOTICES.txt"],
+    "targets": ["app"],
+    "macOS": { "signingIdentity": "-" }
+  }
+}

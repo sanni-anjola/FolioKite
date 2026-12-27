@@ -1,60 +1,82 @@
-# FolioKite
+<h1 align="center">FolioKite</h1>
 
-An offline PDF workspace built with Rust, Tauri 2 and React.
+<p align="center">
+  Compress, organize, convert and search your PDFs.<br>
+  Free, offline, and your files never leave your computer.
+</p>
 
-**M4** is ready to try on Apple Silicon. Open a scan and choose **OCR** to add searchable English text. Select pages, keep browsing during recognition and check uncertain words against the page before saving a copy. See the [OCR guide, benchmarks and limitations](docs/M4.md).
+<p align="center">
+  <a href="https://github.com/sanni-anjola/FolioKite/releases"><strong>Download for Mac, Windows or Linux</strong></a>
+</p>
 
-Choose **Merge PDFs** or **Images to PDF** on the home screen. Open a single PDF and choose **Organize** to reorder pages, split, extract or export them as PNG or JPEG files. Drag a selection or move it directly to a numbered position. See the [organizer guide and large-file results](docs/M3.md).
+![FolioKite home screen](docs/images/home.png)
 
-Open or drop a PDF and choose **Compress** for a recommendation. Review the projected sizes when available, or enter an optional limit in KB or MB. Compare **Original** and **Result** on any page. **Make smaller** starts again from the original. **Save result** writes a separate copy. All processing stays on your device.
+## What you can do
 
-Use **Resize** for A4, A5, Letter or custom paper sizes. Rotate pages before compressing or resizing to include the rotations in the result. Use **Try a sample PDF** to explore the editor and press **?** for shortcuts.
+- **Compress** a PDF, with a size estimate before you start. You can also set a limit, such as 5 MB, and compare the result with the original on any page.
+- **Organize** pages by dragging them. Merge, split, extract, rotate, duplicate or remove pages.
+- **Make scans searchable** with English text recognition (OCR). Your scanned pages keep their original quality.
+- **Convert** images to a PDF, or PDF pages to PNG or JPEG.
+- **Resize** pages to A4, A5, Letter or your own size.
 
-Mac builds include qpdf, Tesseract and English language data and use an ad hoc signature. They have not been notarized, so macOS blocks a downloaded copy until you choose **Open Anyway** in Privacy & Security. Windows and Linux builds are configured in [CI](.github/workflows/desktop.yml) and still need validation on those systems.
+FolioKite always saves a new file and never changes your original. It has no account, no ads and no uploads. It's built for large files too, and has been tested with a 1 GB, 320-page scan.
 
-## Run locally
+![Editing a PDF in FolioKite](docs/images/editor.png)
 
-Use Node from `.node-version`, pnpm from `package.json`, Rust from `rust-toolchain.toml`, and the [Tauri 2 system prerequisites](https://v2.tauri.app/start/prerequisites/). Install qpdf 11 or newer. The Mac packaging script expects Homebrew qpdf and tesseract. Linux uses /usr/bin/qpdf. For Windows, set QPDF_BIN to the installation directory containing qpdf.exe and its DLLs and include it on PATH.
+## Install
 
-For offline OCR on Windows, install Tesseract 5 under `%ProgramFiles%\Tesseract-OCR` with `tessdata/eng.traineddata` and `tessdata/pdf.ttf`. On Debian or Ubuntu install `tesseract-ocr` and `tesseract-ocr-eng`. Missing OCR dependencies leave other tools available.
+Get the file for your computer from the [Releases page](https://github.com/sanni-anjola/FolioKite/releases).
+
+| Your computer | File ending in |
+| --- | --- |
+| Mac with Apple silicon (M1 or newer), macOS 15.8.2 or newer | `macos-arm64.dmg` |
+| Windows 10 or 11, 64-bit | `windows-x64-setup.exe` |
+| Ubuntu 24.04 or a compatible system, 64-bit | `linux-x64.deb` |
+
+Intel Macs aren't supported yet.
+
+### Mac
+
+1. Open the `.dmg` file and drag **FolioKite** to **Applications**.
+2. Open FolioKite. The app isn't notarized by Apple yet, so macOS blocks it the first time. Choose **Done**.
+3. If you trust this download, open **System Settings → Privacy & Security**, scroll down to the message about FolioKite and choose **Open Anyway**.
+
+You only need to do this once for each version you install.
+
+### Windows
+
+1. Run the `setup.exe` file. It installs FolioKite for your account and doesn't need an administrator.
+2. The installer isn't code signed yet, so Windows may show **Windows protected your PC**. If you trust this download, choose **More info → Run anyway**.
+3. Open FolioKite from the Start menu.
+
+Setup needs the internet only if Microsoft WebView2 is missing. Windows 11 already includes it.
+
+### Linux
+
+Open a terminal in your downloads folder and install the package with `apt`, which also installs the PDF and OCR tools FolioKite uses:
 
 ```sh
-pnpm install --frozen-lockfile
-node scripts/engine.mjs
-pnpm dev
+sudo apt install ./FolioKite-*-linux-x64.deb
 ```
 
-Run `pnpm desktop` for a release build in `target/release/bundle/`. On macOS and Windows the prebuild step stages native dependencies into the app. The Debian package depends on system qpdf, Tesseract and English OCR data. The optional `pnpm dev:web` starts a browser UI test adapter. It supports preview and rotation with a 64 MiB input limit and does not represent the desktop processing path.
+Open FolioKite from your app menu, or run `foliokite`.
 
-`pnpm package:local` also creates a disk image or installer with checksums and notices in `output/desktop/M5`. Pass another folder to keep an earlier build. A Mac build requires the macOS version its Homebrew engines were built for or newer, usually the version you build on. CI builds on macOS 15 and prints the exact minimum, which was 15.8.2 on the first run. Check that `.github/release-notes.md` still matches before publishing.
+### Check that it works
 
-## Release
+Choose **Check installation** at the bottom of the home screen. It tests the PDF and OCR tools with a built-in sample.
 
-1. Set `version` in `apps/desktop/src-tauri/tauri.conf.json` and commit.
-2. Push a matching tag, such as `v0.1.0`. The [release workflow](.github/workflows/release.yml) tests and packages the app for Apple silicon Macs, Windows and Linux.
-3. Review the draft on the Releases page, try the installers, and publish it.
+## Good to know
 
-Standard GitHub runners are free for public repositories.
+- Password-protected PDFs, and PDFs with fillable forms or signatures, aren't supported yet.
+- OCR reads printed English. Handwriting, tilted pages and poor scans give weaker results. FolioKite takes you to the least certain pages first and marks less certain words in gold. It can still miss mistakes, so check important names and numbers yourself.
+- Merging or reordering pages can drop bookmarks and links that point to other pages.
 
-## Verification
+## Help and feedback
 
-```sh
-cargo fmt --all --check
-cargo clippy --locked --workspace --all-targets -- -D warnings
-cargo test --locked --workspace
-pnpm typecheck
-pnpm lint
-pnpm build
-pnpm test
-```
+Found a problem or have an idea? [Open an issue](https://github.com/sanni-anjola/FolioKite/issues). Please don't attach private documents, because issues are public.
 
-Playwright uses installed Chrome locally and Chromium in CI. See [M1 results and large-file verification](docs/M1.md) for additional tests. Python is only used for generating test data and independent verification.
+To build FolioKite yourself, see the [development guide](docs/development.md).
 
-## Project notes
+## Credits
 
-- [Implementation plan](IMPLEMENTATION_PLAN.md)
-- [M0 compression and OCR experiments](docs/M0.md)
-- [M2 compression, page sizing and measurements](docs/M2.md)
-- [M0 measurements](docs/m0-results.json)
-- [M3 page organization and image conversion](docs/M3.md)
-- [M4 searchable scans and accuracy checks](docs/M4.md)
+FolioKite uses [qpdf](https://github.com/qpdf/qpdf), [Tesseract](https://github.com/tesseract-ocr/tesseract), [PDF.js](https://github.com/mozilla/pdf.js) and [Tauri](https://tauri.app). Each download comes with a notices file that lists every component and its license.

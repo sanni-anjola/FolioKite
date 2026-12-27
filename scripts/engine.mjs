@@ -8,14 +8,34 @@ import {
   mkdirSync,
   readdirSync,
   existsSync,
+  realpathSync,
   rmSync,
 } from 'node:fs'
 import { basename, dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { FILE, notices } from './notices.mjs'
+import { licenses, needed } from './windows.mjs'
 
+// Test staged Windows engines without the originals on PATH, so a library that
+// was left out cannot be found by accident.
+const env =
+  process.platform === 'win32'
+    ? { ...withoutPath(process.env), PATH: join(process.env.SystemRoot, 'System32') }
+    : process.env
+function withoutPath(vars) {
+  return Object.fromEntries(Object.entries(vars).filter(([name]) => name.toUpperCase() !== 'PATH'))
+}
 const run = (name, ...args) => execFileSync(name, args, { encoding: 'utf8' }).trim()
+const test = (name, ...args) => execFileSync(name, args, { encoding: 'utf8', env }).trim()
 const stage = fileURLToPath(new URL('../apps/desktop/src-tauri/engine/', import.meta.url))
 const copy = (from, to = basename(from)) => copyFileSync(from, join(stage, to))
+// One folder of license texts per component, with a link to its source code.
+function license(component, source, texts) {
+  const dir = join(stage, 'licenses', component)
+  mkdirSync(dir, { recursive: true })
+  writeFileSync(join(dir, 'SOURCE'), source + '\n')
+  for (const [name, text] of texts) writeFileSync(join(dir, name), text)
+}
 if (process.platform !== 'linux') {
   rmSync(stage, { recursive: true, force: true })
   mkdirSync(stage)
@@ -24,10 +44,14 @@ if (process.platform === 'darwin') {
   const brew = run('brew', '--prefix')
   const root = join(brew, 'opt', 'qpdf')
   const seen = new Set()
+  const formulas = new Map()
   function embed(path) {
     const name = basename(path)
     if (seen.has(name)) return
     seen.add(name)
+    const keg = realpathSync(path).match(/^(.*\/Cellar\/([^/]+)\/[^/]+)\//)
+    if (!keg) throw Error('Unknown origin of ' + path)
+    formulas.set(keg[2], keg[1])
     copy(path)
     const file = join(stage, name)
     chmodSync(file, 0o755)
@@ -58,76 +82,53 @@ if (process.platform === 'darwin') {
   mkdirSync(join(stage, 'tessdata'))
   for (const file of ['eng.traineddata', 'pdf.ttf'])
     copy(join(tess, 'share/tessdata', file), 'tessdata/' + file)
-  for (const formula of [
-    'tesseract',
-    'leptonica',
-    'libarchive',
-    'libb2',
-    'libpng',
-    'libtiff',
-    'openjpeg',
-    'giflib',
-    'webp',
-    'xz',
-    'zstd',
-    'lz4',
-  ]) {
-    const dir = join(brew, 'opt', formula)
-    if (!existsSync(dir)) continue
-    for (const file of readdirSync(dir))
-      if (/^(COPYING|LICENSE|NOTICE)/i.test(file)) copy(join(dir, file), formula + '-' + file)
+  const missing = []
+  for (const [formula, keg] of formulas) {
+    const texts = readdirSync(keg)
+      .filter((file) => /^(COPYING|LICEN[CS]E|NOTICE)/i.test(file))
+      .map((file) => [file, readFileSync(join(keg, file), 'utf8')])
+    if (formula === 'leptonica') {
+      const header = readFileSync(join(keg, 'include/leptonica/allheaders.h'), 'utf8')
+      const notice = header.match(/^\s*\/\*[\s\S]*?\*\//)?.[0]
+      if (notice?.includes('Redistribution')) texts.push(['LICENSE', notice + '\n'])
+    }
+    if (!texts.length) missing.push(formula)
+    license(formula, 'https://formulae.brew.sh/formula/' + formula, texts)
   }
-  const notice = readFileSync(
-    join(brew, 'opt/leptonica/include/leptonica/allheaders.h'),
-    'utf8',
-  ).match(/^\s*\/\*[\s\S]*?\*\//)
-  if (!notice?.[0].includes('Redistribution')) throw Error('Missing Leptonica notice')
-  writeFileSync(join(stage, 'leptonica-notice.txt'), notice[0] + '\n')
+  if (missing.length) throw Error('No license text for ' + missing.join(', '))
   console.log(
     run(join(stage, 'tesseract'), '--list-langs', '--tessdata-dir', join(stage, 'tessdata')),
   )
-  copy(join(root, 'LICENSE.txt'), 'qpdf-LICENSE.txt')
-  copy(join(root, 'NOTICE.md'), 'qpdf-NOTICE.md')
-  copy(join(brew, 'opt/jpeg-turbo/LICENSE.md'), 'jpeg-LICENSE.md')
-  for (const formula of ['openssl@4', 'openssl@3']) {
-    const license = join(brew, 'opt', formula, 'LICENSE.txt')
-    if (existsSync(license)) copy(license, formula + '-LICENSE.txt')
-  }
   console.log(run(join(stage, 'qpdf'), '--version'))
 }
 if (process.platform === 'win32') {
-  const dir = process.env.QPDF_BIN || dirname(run('where.exe', 'qpdf.exe').split(/\r?\n/)[0])
-  for (const file of readdirSync(dir))
-    if (/^(qpdf\.exe|.*\.dll)$/i.test(file)) copy(join(dir, file))
-  for (const file of ['LICENSE.txt', 'NOTICE.md']) {
-    const path = join(dir, '..', file)
-    if (existsSync(path)) copy(path)
-  }
-  console.log(run(join(stage, 'qpdf.exe'), '--version'))
-}
-
-// Keep OCR DLLs beside their executable and separate from qpdf's DLLs.
-if (process.platform === 'win32') {
+  const qpdf = process.env.QPDF_BIN || dirname(run('where.exe', 'qpdf.exe').split(/\r?\n/)[0])
   const tess = process.env.TESSERACT_BIN || join(process.env.ProgramFiles, 'Tesseract-OCR')
-  const target = join(stage, 'ocr')
-  mkdirSync(join(target, 'tessdata'), { recursive: true })
-  for (const f of readdirSync(tess, { withFileTypes: true })) {
-    if (f.isFile() && /^(tesseract\.exe|.*\.dll|LICENSE.*|NOTICE.*|COPYING.*)$/i.test(f.name))
-      copy(join(tess, f.name), join('ocr', f.name))
-  }
-  const docs = join(tess, 'doc')
-  if (existsSync(docs))
-    for (const f of readdirSync(docs))
-      if (/^(LICENSE|NOTICE|COPYING)/i.test(f)) copy(join(docs, f), join('ocr', f))
-  if (!readdirSync(target).some((f) => /^(LICENSE|COPYING)/i.test(f)))
-    throw Error('Missing Tesseract license')
+  mkdirSync(join(stage, 'ocr/tessdata'), { recursive: true })
+  const bundled = new Set()
+  // Keep OCR DLLs beside their executable and separate from qpdf's DLLs.
+  for (const [dir, exe, to] of [
+    [qpdf, 'qpdf.exe', ''],
+    [tess, 'tesseract.exe', 'ocr'],
+  ])
+    for (const file of needed(dir, exe)) {
+      copy(join(dir, file), join(to, file))
+      bundled.add(file)
+    }
+  for (const [component, { dir, source }] of licenses(bundled))
+    license(
+      component,
+      source,
+      readdirSync(dir).map((file) => [file, readFileSync(join(dir, file), 'utf8')]),
+    )
   for (const name of ['eng.traineddata', 'pdf.ttf'])
-    copy(join(tess, 'tessdata', name), join('ocr', 'tessdata', name))
-  const languages = run(
-    join(target, 'tesseract.exe'),
+    copy(join(tess, 'tessdata', name), join('ocr/tessdata', name))
+  console.log('Bundled ' + [...bundled].sort().join(', '))
+  const languages = test(
+    join(stage, 'ocr/tesseract.exe'),
     '--list-langs',
     '--tessdata-dir',
-    join(target, 'tessdata'),
+    join(stage, 'ocr/tessdata'),
   )
   if (!/^eng\r?$/m.test(languages)) throw Error('English OCR data is missing')
 }
@@ -141,7 +142,9 @@ for (const [exe, min] of [
   [qpdf, 11],
   [ocr, 5],
 ]) {
-  const version = run(exe, '--version').split(/\r?\n/)[0]
+  const version = test(exe, '--version').split(/\r?\n/)[0]
   if (!(Number(version.match(/(\d+)\./)?.[1]) >= min)) throw Error('Unsupported engine ' + version)
   console.log(version)
 }
+// Written once here, then shipped inside the app and beside each installer.
+writeFileSync(FILE, notices())

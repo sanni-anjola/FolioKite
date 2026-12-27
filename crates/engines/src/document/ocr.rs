@@ -12,8 +12,8 @@ use serde_json::{Value, json};
 use std::io::Cursor;
 mod layer;
 mod recognize;
-use recognize::Reading;
 pub use recognize::Word;
+use recognize::{Reading, UNCLEAR};
 
 pub const MISSING: &str = "English OCR needs Tesseract 5, eng.traineddata and pdf.ttf. Install the English OCR package and reopen FolioKite.";
 const OCR_ERROR: &str = "Couldn’t recognize this page. Check the English OCR engine.";
@@ -44,7 +44,10 @@ pub struct Summary {
     pub words: u64,
     pub existing: Vec<u32>,
     pub empty: Vec<u32>,
+    /// Pages with at least one word marked in the transcript, worst first.
     pub uncertain: Vec<u32>,
+    /// How many of those were hard to read as a whole. They come first.
+    pub unclear: u32,
 }
 
 #[derive(Clone, Copy)]
@@ -97,6 +100,7 @@ pub struct Job {
     font: String,
     next: u64,
     pub summary: Summary,
+    doubts: Vec<(f64, u32)>,
     last: u32,
 }
 
@@ -128,6 +132,7 @@ impl Document {
             font,
             next: max + 6,
             summary: Summary::default(),
+            doubts: vec![],
             last: 0,
         })
     }
@@ -294,8 +299,12 @@ impl Job {
             reading.map_to_display();
             self.summary.words += reading.words.len() as u64;
             self.summary.added += 1;
-            if reading.words.iter().any(|w| w.confidence < 80) {
-                self.summary.uncertain.push(n)
+            let doubt = reading.doubt();
+            if doubt > 0. {
+                self.doubts.push((doubt, n))
+            }
+            if doubt >= UNCLEAR {
+                self.summary.unclear += 1
             }
             let file = File::create(self.scratch.path().join(format!("{n}.json")))
                 .map_err(|_| WRITE_ERROR)?;
@@ -308,7 +317,7 @@ impl Job {
     }
 
     pub fn finish(
-        self,
+        mut self,
         doc: &Document,
         cancel: &AtomicBool,
     ) -> Result<(Option<Prepared>, Summary)> {
@@ -317,6 +326,8 @@ impl Job {
         if self.summary.added == 0 {
             return Ok((None, self.summary));
         }
+        self.doubts.sort_by(|a, b| b.0.total_cmp(&a.0));
+        self.summary.uncertain = self.doubts.iter().map(|(_, n)| *n).collect();
         let root = self.scratch.path();
         let patch = root.join("layer.json");
         let out = File::create(&patch).map_err(|_| WRITE_ERROR)?;

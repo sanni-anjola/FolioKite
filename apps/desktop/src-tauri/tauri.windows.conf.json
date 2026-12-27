@@ -1,6 +1,6 @@
 {
   "bundle": {
-    "resources": ["engine/"],
+    "resources": ["engine/", "THIRD-PARTY-NOTICES.txt"],
     "targets": ["nsis"],
     "windows": {
       "nsis": { "installMode": "currentUser" },

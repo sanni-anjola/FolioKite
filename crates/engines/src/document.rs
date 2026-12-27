@@ -341,24 +341,50 @@ fn commit(
     let file = match temp.persist_noclobber(dest) {
         Ok(file) => file,
         Err(e) if e.error.kind() == ErrorKind::AlreadyExists => return Err(COLLISION.into()),
-        // exFAT and FAT drives have neither exclusive renames nor hard links.
-        Err(e) => claim(e.file, dest)?,
+        // On macOS and Linux, exFAT and FAT drives have neither exclusive
+        // renames nor hard links. Windows moves without replacing on any drive.
+        #[cfg(unix)]
+        Err(e) => claim(e.file, dest, || ())?,
+        #[cfg(not(unix))]
+        Err(_) => return Err(WRITE_ERROR.into()),
     };
     Ok(file.metadata().map_err(|_| WRITE_ERROR)?.len())
 }
 
 /// Reserve the name with an exclusive create, which works on every filesystem,
-/// then replace that empty placeholder with the finished file.
-fn claim(temp: tempfile::NamedTempFile, dest: &Path) -> Result<File> {
-    File::create_new(dest).map_err(|e| {
+/// then swap the finished file into place. Only ever replace or remove our own
+/// empty placeholder, so another app's file survives if it takes the name.
+///
+/// These drives offer no atomic swap. The check and the rename are separate
+/// calls, and losing power between reserving and renaming can leave an empty
+/// file. It never leaves a partial PDF.
+#[cfg(unix)]
+fn claim(temp: tempfile::NamedTempFile, dest: &Path, reserved: impl FnOnce()) -> Result<File> {
+    use std::os::unix::fs::MetadataExt;
+    let placeholder = File::create_new(dest).map_err(|e| {
         if e.kind() == ErrorKind::AlreadyExists {
             COLLISION
         } else {
             WRITE_ERROR
         }
     })?;
+    // FAT drives can give every empty file the same number, so size counts too.
+    let ours = || {
+        let (Ok(held), Ok(found)) = (placeholder.metadata(), dest.symlink_metadata()) else {
+            return false;
+        };
+        found.is_file()
+            && found.len() == 0
+            && (held.dev(), held.ino()) == (found.dev(), found.ino())
+    };
+    reserved();
+    if !ours() {
+        return Err(COLLISION.into());
+    }
     temp.persist(dest).map_err(|_| {
-        let _ = fs::remove_file(dest);
+        if ours() {
+            let _ = fs::remove_file(dest);
+        }
         WRITE_ERROR.into()
     })
 }
@@ -389,27 +415,88 @@ mod tests {
         assert!(err.is_err());
         assert_eq!(fs::read_dir(folder.path()).unwrap().count(), 0);
     }
+    #[cfg(unix)]
+    fn staged(folder: &Path, data: &[u8]) -> tempfile::NamedTempFile {
+        let mut temp = tempfile::NamedTempFile::new_in(folder).unwrap();
+        temp.write_all(data).unwrap();
+        temp
+    }
+    /// Everything the fallback promises, on whichever drive holds `folder`.
+    #[cfg(unix)]
+    fn check_claims(folder: &Path) {
+        let out = folder.join("copy.pdf");
+        let files = || {
+            let names = fs::read_dir(folder).unwrap().flatten();
+            // macOS keeps its own folders on external drives.
+            names
+                .filter(|f| !f.file_name().to_string_lossy().starts_with(['.', '$']))
+                .count()
+        };
+        claim(staged(folder, b"new"), &out, || ()).unwrap();
+        assert_eq!(fs::read(&out).unwrap(), b"new");
+        // The name was already taken.
+        fs::write(&out, b"other").unwrap();
+        assert_eq!(
+            claim(staged(folder, b"new"), &out, || ()).unwrap_err(),
+            COLLISION
+        );
+        assert_eq!(fs::read(&out).unwrap(), b"other");
+        fs::remove_file(&out).unwrap();
+        // Another app writes into the placeholder, or swaps in its own file.
+        let result = claim(staged(folder, b"new"), &out, || {
+            fs::write(&out, b"typed").unwrap()
+        });
+        assert_eq!(result.unwrap_err(), COLLISION);
+        assert_eq!(fs::read(&out).unwrap(), b"typed");
+        fs::remove_file(&out).unwrap();
+        let other = folder.join("other.pdf");
+        let result = claim(staged(folder, b"new"), &out, || {
+            fs::write(&other, b"moved").unwrap();
+            fs::rename(&other, &out).unwrap();
+        });
+        assert_eq!(result.unwrap_err(), COLLISION);
+        assert_eq!(fs::read(&out).unwrap(), b"moved");
+        fs::remove_file(&out).unwrap();
+        // The finished file vanishes, so the final rename fails.
+        let temp = staged(folder, b"new");
+        let path = temp.path().to_owned();
+        let result = claim(temp, &out, || fs::remove_file(&path).unwrap());
+        assert_eq!(result.unwrap_err(), WRITE_ERROR);
+        assert_eq!(files(), 0);
+        // Many saves race for one name. One wins, and its file is complete.
+        let wins = thread::scope(|scope| {
+            let jobs: Vec<_> = (0..8u8)
+                .map(|n| {
+                    let out = &out;
+                    scope.spawn(move || claim(staged(folder, &[n; 4096]), out, || ()).is_ok())
+                })
+                .collect();
+            jobs.into_iter()
+                .map(|j| j.join().unwrap())
+                .filter(|won| *won)
+                .count()
+        });
+        assert_eq!(wins, 1);
+        let data = fs::read(&out).unwrap();
+        assert!(data.len() == 4096 && data.iter().all(|b| *b == data[0]));
+        assert_eq!(files(), 1);
+        fs::remove_file(&out).unwrap();
+    }
+    #[cfg(unix)]
     #[test]
     fn claiming_a_name_never_replaces_a_file() {
-        let folder = tempfile::tempdir().unwrap();
-        let out = folder.path().join("copy.pdf");
-        let staged = || {
-            let mut temp = tempfile::NamedTempFile::new_in(folder.path()).unwrap();
-            temp.write_all(b"new").unwrap();
-            temp
-        };
-        claim(staged(), &out).unwrap();
-        assert_eq!(fs::read(&out).unwrap(), b"new");
-        fs::write(&out, b"other").unwrap();
-        assert_eq!(claim(staged(), &out).unwrap_err(), COLLISION);
-        assert_eq!(fs::read(&out).unwrap(), b"other");
-        assert_eq!(fs::read_dir(folder.path()).unwrap().count(), 1);
+        check_claims(tempfile::tempdir().unwrap().path());
     }
     /// Set FOLIOKITE_EXFAT to a folder on a mounted exFAT or FAT volume.
+    #[cfg(unix)]
     #[test]
     #[ignore = "Needs a mounted exFAT volume"]
     fn exfat_volume() {
         let folder = PathBuf::from(std::env::var_os("FOLIOKITE_EXFAT").unwrap());
+        // Prove this drive really takes the fallback.
+        let probe = staged(&folder, b"new").persist_noclobber(folder.join("probe.pdf"));
+        assert_ne!(probe.unwrap_err().error.kind(), ErrorKind::AlreadyExists);
+        check_claims(&folder);
         let out = folder.join("copy.pdf");
         let save = |data: &'static [u8]| {
             commit(&out, &AtomicBool::new(false), move |path| {

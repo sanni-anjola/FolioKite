@@ -63,14 +63,17 @@ fn benchmark() {
         }
         let (output, report) = job.finish(&src, &c).unwrap();
         println!(
-            "{f} {:?} added {}, words {}, review {}, empty {}",
+            "{f} {:?} added {}, words {}, marked {}, unclear {}, empty {}",
             now.elapsed(),
             report.added,
             report.words,
             report.uncertain.len(),
+            report.unclear,
             report.empty.len()
         );
         assert_eq!(report.added, src.pages);
+        // These scans are clean, so none should ask for a full check.
+        assert_eq!(report.unclear, 0);
         let prepared = output.unwrap();
         let words = prepared.pdf.recognized_words(1).unwrap();
         assert!(words.iter().any(|w| w.text == "Warehouse"));

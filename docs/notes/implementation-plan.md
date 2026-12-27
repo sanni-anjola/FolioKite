@@ -4,7 +4,7 @@
 
 Desktop implementation plan • Proposed release 0.1 • Rust and Tauri 2
 
-**M1 status** — [Apple Silicon desktop workflow verified](docs/M1.md). Windows and Linux packaging jobs are configured. Native checks on those systems and Intel Mac remain open.
+**M1 status** — [Apple Silicon desktop workflow verified](M1.md). Windows and Linux packaging jobs are configured. Native checks on those systems and Intel Mac remain open.
 
 ## 1. What a friend should be able to do
 
@@ -87,7 +87,7 @@ Use stable error codes such as unsupported input, protected document, converter 
 | --- | --- | --- |
 | Preview | Locally packaged [PDF.js](https://github.com/mozilla/pdf.js), including worker, fonts and character maps | Check rendering and memory use on all three system webviews. Disable document scripting and external fetches |
 | PDF transformations | Prototype [qpdf](https://qpdf.readthedocs.io/en/stable/cli.html) for page operations, checks and compression. Use [lopdf](https://github.com/J-F-Liu/lopdf) for page geometry in Rust | Prove rotation, selection, resource inheritance and page boxes on mixed documents. Ship one implementation per operation |
-| Compression | qpdf for lossless and full-resolution image compression. Ghostscript for the M0 downsampling benchmark | Resolve distribution terms or qualify a native replacement before shipping. See [measurements](docs/M0.md) |
+| Compression | qpdf for lossless and full-resolution image compression. Ghostscript for the M0 downsampling benchmark | Resolve distribution terms or qualify a native replacement before shipping. See [measurements](M0.md) |
 | Images | Rust image decoding and PDF embedding, PDF.js page rendering for export | Verify EXIF orientation, transparency, page dimensions, resolution and memory bounds |
 | Searchable scans | Tesseract English text layer over the source or a reduced copy | Qualify a distributable rasterizer and validate text alignment on rotated and cropped pages |
 | Later | Calibre for EPUB ↔ PDF and LibreOffice for Office → PDF | Evaluate each direction and packaging independently after 0.1 |
@@ -125,11 +125,11 @@ Rough engineering effort for one experienced developer working full-time. These 
 
 | Order | Work and dependencies | Exit check | Days |
 | --- | --- | --- | ---: |
-| M0 · Feasibility complete | [PDF experiments](docs/M0.md) cover qpdf, downsampling, OCR and a 1 GB scan | Measurements, quality checks, licensing and release risks recorded | 2–3 |
+| M0 · Feasibility complete | [PDF experiments](M0.md) cover qpdf, downsampling, OCR and a 1 GB scan | Measurements, quality checks, licensing and release risks recorded | 2–3 |
 | M1 · Desktop build verified on Apple Silicon | Scaffold workspaces, build a picker and preview, implement rotate → validate → save, set up CI builds on three OS families | Open the installed app on each platform, rotate a page offline and verify the source hash is unchanged | 4–6 |
-| M2 · Size tools verified on Apple Silicon | [Local size tools](docs/M2.md) cover staged jobs, cancellation, estimates, progressive compression and page geometry | Compare forecast to actual size, offer a smaller option, handle an impossible ceiling and check page sizes | 5–8 |
-| M3 · PDF and image tools verified on Apple Silicon | [Organizer and image conversion](docs/M3.md) cover ordering, range selection, merge, split, extract and both image directions | Mixed page sizes and rotations export in exact selected order. A multi-file export handles conflicts safely | 4–6 |
-| M4 · Searchable scans | [English OCR, review, page selection and quality checks](docs/M4.md) implemented | Apple Silicon verified. Native Windows and Linux checks pending | 4–7 |
+| M2 · Size tools verified on Apple Silicon | [Local size tools](M2.md) cover staged jobs, cancellation, estimates, progressive compression and page geometry | Compare forecast to actual size, offer a smaller option, handle an impossible ceiling and check page sizes | 5–8 |
+| M3 · PDF and image tools verified on Apple Silicon | [Organizer and image conversion](M3.md) cover ordering, range selection, merge, split, extract and both image directions | Mixed page sizes and rotations export in exact selected order. A multi-file export handles conflicts safely | 4–6 |
+| M4 · Searchable scans | [English OCR, review, page selection and quality checks](M4.md) implemented | Apple Silicon verified. Native Windows and Linux checks pending | 4–7 |
 | M5 · Friends release | Accessibility and theme pass, packaged dependency checks, failure tests, native install tests and a short illustrated quick start | Meet the checklist below, record known issues, create private release artifacts and retain the last working build | 4–7 |
 
 **Original planning range of 23–37 developer days** remains provisional. Re-estimate after M1 for OCR packaging, mixed pages and the downsampling decision. EPUB, language packs, signing enrollment and the web version are deferred.

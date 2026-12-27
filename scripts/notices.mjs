@@ -2,20 +2,26 @@ import { execFileSync } from 'node:child_process'
 import { readFileSync, readdirSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 
+export const FILE = 'apps/desktop/src-tauri/THIRD-PARTY-NOTICES.txt'
+
 export function notices() {
   const lines = [
     'FolioKite third-party components',
-    'Review this platform inventory before redistribution.',
+    'FolioKite includes the software below. Each component belongs to its authors and keeps its own license.',
   ]
-  const seen = new Set()
+  const seen = new Map()
   function collect(root, label, match = /^(?:copying|licen[cs]e|notice)(?:[._-]|$)/i) {
     for (const f of readdirSync(root, { withFileTypes: true })) {
       if (!f.isFile() || !match.test(f.name)) continue
       const content = readFileSync(join(root, f.name), 'utf8').trim()
       if (!content || content.includes('\0')) continue
       const heading = label + ' / ' + f.name
-      if (seen.has(content)) continue
-      seen.add(content)
+      // Name every component, even when its text already appears above.
+      if (seen.has(content)) {
+        lines.push(heading, 'Same text as ' + seen.get(content))
+        continue
+      }
+      seen.set(content, heading)
       lines.push(heading, content)
     }
   }
@@ -34,12 +40,21 @@ export function notices() {
     }
   }
   if (process.platform !== 'linux') {
-    const engine = 'apps/desktop/src-tauri/engine'
-    collect(engine, 'PDF and OCR engines', /licen[cs]e|copying|notice/i)
-    if (process.platform === 'win32') collect(join(engine, 'ocr'), 'Tesseract')
+    const root = 'apps/desktop/src-tauri/engine/licenses'
+    const names = readdirSync(root)
+    for (const name of ['qpdf', 'tesseract', 'leptonica'])
+      if (!names.includes(name)) throw Error('Missing license text for ' + name)
+    lines.push(
+      'PDF and OCR engines',
+      'FolioKite runs qpdf and Tesseract as separate programs, with the libraries they load. Some of these libraries use the GNU GPL or LGPL. The link beside each one shows where to get its source code. For Windows libraries, source packages are also at https://repo.msys2.org/mingw/sources/.',
+    )
+    for (const name of names) {
+      lines.push(name + ' · ' + readFileSync(join(root, name, 'SOURCE'), 'utf8').trim())
+      collect(join(root, name), name, /^(?!SOURCE$)/)
+    }
   } else
     lines.push(
-      'System dependencies include qpdf, WebKitGTK and Tesseract. See /usr/share/doc for installed notices.',
+      'FolioKite uses the qpdf, WebKitGTK and Tesseract packages of your Linux system. Their notices are in /usr/share/doc.',
     )
   const target = execFileSync('rustc', ['-vV'], { encoding: 'utf8' })
     .match(/^host: (.+)$/m)[1]
@@ -47,7 +62,7 @@ export function notices() {
   const meta = JSON.parse(
     execFileSync(
       'cargo',
-      ['metadata', '--locked', '--offline', '--format-version', '1', '--filter-platform', target],
+      ['metadata', '--locked', '--format-version', '1', '--filter-platform', target],
       { encoding: 'utf8', maxBuffer: 32 << 20 },
     ),
   )

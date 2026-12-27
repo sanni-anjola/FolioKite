@@ -77,13 +77,30 @@ jobs:
         run: |
           sudo apt-get install -y ./output/desktop/M5/linux-x64/FolioKite-*.deb
           xvfb-run -a foliokite --check-install
+      # The runner already has many libraries. A bare system shows whether the
+      # package asks for everything it needs.
+      - name: Install the package on a bare Ubuntu system
+        if: runner.os == 'Linux'
+        run: |
+          docker run --rm -v "$PWD/output/desktop/M5/linux-x64:/pkg:ro" ubuntu:24.04 bash -euc '
+            export DEBIAN_FRONTEND=noninteractive
+            apt-get update -q
+            apt-get install -yq --no-install-recommends /pkg/*.deb
+            test -s /usr/lib/FolioKite/THIRD-PARTY-NOTICES.txt
+            apt-get install -yq --no-install-recommends xvfb xauth
+            xvfb-run -a foliokite --check-install'
       - name: Install the package and check its engines
         if: runner.os == 'Windows'
         shell: pwsh
         run: |
+          # Hide the engines this build copied from, so the app must use its own.
+          Rename-Item "$env:ProgramFiles\Tesseract-OCR" Tesseract-hidden
+          Rename-Item "$env:ChocolateyInstall\lib\qpdf" qpdf-hidden
+          $env:PATH = "$env:SystemRoot\System32;$env:SystemRoot"
           $setup = Get-Item output/desktop/M5/windows-x64/*-setup.exe
           $p = Start-Process $setup -ArgumentList '/S' -Wait -PassThru
           if ($p.ExitCode) { throw "Setup failed with $($p.ExitCode)" }
+          if (!(Test-Path "$env:LOCALAPPDATA/FolioKite/THIRD-PARTY-NOTICES.txt")) { throw "Notices are missing" }
           $p = Start-Process "$env:LOCALAPPDATA/FolioKite/foliokite.exe" -ArgumentList '--check-install' -Wait -PassThru
           if ($p.ExitCode) { throw "Installation check failed with $($p.ExitCode)" }
       - name: Report download sizes

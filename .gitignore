@@ -21,3 +21,4 @@ apps/desktop/src-tauri/engine/
 *.key
 *.pem
 *.mobileprovision
+apps/desktop/src-tauri/THIRD-PARTY-NOTICES.txt
