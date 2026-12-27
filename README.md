@@ -25,7 +25,7 @@ FolioKite always saves a new file and never changes your original. It has no acc
 
 ## Install
 
-Get the file for your computer from the [Releases page](https://github.com/sanni-anjola/FolioKite/releases).
+Get the file for your computer from the [Releases page](https://github.com/sanni-anjola/FolioKite/releases). FolioKite is in beta, so please [report anything that goes wrong](https://github.com/sanni-anjola/FolioKite/issues).
 
 | Your computer | File ending in |
 | --- | --- |

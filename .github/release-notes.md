@@ -1,5 +1,7 @@
 FolioKite works with PDFs offline. Your files stay on your computer.
 
+**This is a beta.** Keep your original files and check important results. If something goes wrong, [open an issue](https://github.com/sanni-anjola/FolioKite/issues) and say which system you use. Please don't attach private documents, because issues are public.
+
 | Your computer | File ending in |
 | --- | --- |
 | Mac with Apple silicon (M1 or newer), macOS 15.8.2 or newer | `macos-arm64.dmg` |

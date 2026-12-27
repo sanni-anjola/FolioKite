@@ -56,7 +56,8 @@ A Mac build needs the macOS version its Homebrew engines were built for, or newe
 
 ## Release
 
-1. Set `version` in the root `Cargo.toml`. It's the only place the version is set. Run `cargo check` to update `Cargo.lock`, then commit both.
-2. Push to `main` and wait for the [Desktop workflow](../.github/workflows/desktop.yml) to pass.
-3. Push a matching tag, such as `v0.1.0`. The [release workflow](../.github/workflows/release.yml) builds every installer and creates a draft release.
-4. Check that the macOS version in the build log still matches the README and `.github/release-notes.md`. Try the installers, then publish the draft.
+1. Set `version` in the root `Cargo.toml`. It's the only place the version is set. Run `cargo check` to update `Cargo.lock`. Linux can treat `0.1.0-beta.1` as newer than `0.1.0`, so follow a beta with a higher number, such as `0.1.1`.
+2. Update `.github/release-notes.md`. Remove the beta note for a stable release.
+3. Commit, push to `main` and wait for the [Desktop workflow](../.github/workflows/desktop.yml) to pass. Check that the macOS version in its log still matches the README and the release notes.
+4. Push a matching tag, such as `v0.2.0`. The [release workflow](../.github/workflows/release.yml) builds every installer and creates a draft release. A tag with a hyphen, such as `v0.2.0-beta.1`, is marked as a pre-release.
+5. Try the installers, then publish the draft.
