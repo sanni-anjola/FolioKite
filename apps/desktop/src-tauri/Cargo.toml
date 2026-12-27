@@ -1,0 +1,16 @@
+[package]
+name = "foliokite"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+tauri = { version = "2", features = [] }
+tauri-plugin-dialog = "2"
+serde.workspace = true
+serde_json.workspace = true
+foliokite-core = { path = "../../../crates/core" }
+foliokite-engines = { path = "../../../crates/engines" }

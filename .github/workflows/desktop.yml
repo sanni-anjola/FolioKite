@@ -1,0 +1,96 @@
+name: Desktop
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+  workflow_call:
+permissions:
+  contents: read
+
+jobs:
+  desktop:
+    strategy:
+      fail-fast: false
+      matrix:
+        # Homebrew engines need at least the macOS version of the runner that
+        # packages them. Stay on the oldest one available. Homebrew has no
+        # prebuilt engines for Intel Macs, so those need a separate build.
+        os: [macos-15, windows-latest, ubuntu-24.04]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .node-version
+          cache: pnpm
+      - run: rustup toolchain install 1.101.0 --profile minimal --component rustfmt,clippy
+      - if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev patchelf qpdf tesseract-ocr tesseract-ocr-eng poppler-utils
+      - if: runner.os == 'macOS'
+        run: brew install qpdf tesseract poppler
+      - if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          choco install qpdf tesseract -y --no-progress
+          if ($LASTEXITCODE) { throw "Cannot install the engines" }
+          $exe = Get-ChildItem "$env:ProgramFiles\*qpdf*","$env:ChocolateyInstall\lib\qpdf" -Recurse -Filter qpdf.exe -ErrorAction SilentlyContinue | Select-Object -First 1
+          if (!$exe) { throw "Cannot find qpdf binary" }
+          "QPDF_BIN=$($exe.DirectoryName)" >> $env:GITHUB_ENV
+          $exe.DirectoryName >> $env:GITHUB_PATH
+      - run: pnpm install --frozen-lockfile
+      - run: node scripts/engine.mjs
+      - run: pnpm typecheck
+      - if: runner.os == 'Linux'
+        run: pnpm lint
+      - run: cargo fmt --all --check
+      - run: cargo clippy --locked --workspace --all-targets -- -D warnings
+      - run: cargo test --locked --workspace
+      - if: runner.os == 'Linux'
+        run: |
+          pnpm exec playwright install --with-deps chromium
+          pnpm test
+      - if: runner.os != 'Windows'
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Verify searchable scans with independent PDF readers
+        if: runner.os != 'Windows'
+        run: |
+          python -m pip install -r tests/m0/requirements.txt
+          if [ "$RUNNER_OS" = Linux ]; then
+            export OCR_BINARY=/usr/bin/tesseract
+            export OCR_DATA=/usr/share/tesseract-ocr/5/tessdata
+          fi
+          python tests/m0/fixtures.py
+          python tests/m4/mixed.py
+          cargo test --locked -p foliokite-engines --test ocr -- --ignored --nocapture
+          python tests/m4/validate.py
+          python tests/m4/mixed.py --check
+      - name: Build and package
+        run: pnpm package:local
+      - name: Install the package and check its engines
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get install -y ./output/desktop/M5/linux-x64/FolioKite-*.deb
+          xvfb-run -a foliokite --check-install
+      - name: Install the package and check its engines
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $setup = Get-Item output/desktop/M5/windows-x64/*-setup.exe
+          $p = Start-Process $setup -ArgumentList '/S' -Wait -PassThru
+          if ($p.ExitCode) { throw "Setup failed with $($p.ExitCode)" }
+          $p = Start-Process "$env:LOCALAPPDATA/FolioKite/foliokite.exe" -ArgumentList '--check-install' -Wait -PassThru
+          if ($p.ExitCode) { throw "Installation check failed with $($p.ExitCode)" }
+      - name: Report download sizes
+        shell: bash
+        run: du -h output/desktop/M5/*/FolioKite-* | tee -a "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: FolioKite-${{ matrix.os }}
+          if-no-files-found: error
+          path: output/desktop/M5/*/FolioKite-*

@@ -1,0 +1,103 @@
+.ocrPanel h3 {
+  margin: 22px 0 9px;
+  font-size: 14px;
+}
+.ocrPanel .scope,
+.ocrPanel .primary,
+.ocrPanel progress {
+  width: 100%;
+}
+.ocrPanel .scope button {
+  flex: 1;
+  padding-inline: 0;
+  white-space: nowrap;
+}
+.ocrPanel small,
+.ocrPanel p {
+  margin-top: 7px;
+}
+.ocrPanel .fields {
+  margin-bottom: 0;
+}
+.ocrPanel progress {
+  accent-color: var(--brand);
+  margin-top: 16px;
+}
+.ocrReport {
+  background: var(--accent);
+  border-radius: 12px;
+  padding: 14px;
+  margin: 18px 0;
+}
+.ocrActive,
+.ocrReport strong,
+.ocrLink {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--brand);
+  font-weight: 650;
+  font-size: 14px;
+}
+.ocrLink {
+  margin-top: 12px;
+  padding: 0;
+}
+.ocrLink:hover {
+  text-decoration: underline;
+}
+.ocrWords {
+  margin-top: 12px;
+  line-height: 1.75;
+  overflow-wrap: anywhere;
+  user-select: text;
+}
+.ocrWords button {
+  display: inline;
+  padding: 0 2px;
+  border-radius: 4px;
+  text-align: left;
+  overflow-wrap: anywhere;
+  max-width: 100%;
+  user-select: text;
+}
+.ocrWords .unsure {
+  background: #ffdf91;
+  color: #533600;
+}
+.ocrWords button:hover,
+.ocrWords button[aria-pressed='true'] {
+  outline: 2px solid var(--brand);
+}
+.ocrMark {
+  position: absolute;
+  background: #ffd94166;
+  outline: 2px solid #d18100;
+  pointer-events: none;
+  scroll-margin: 20px;
+}
+@media (max-width: 1150px) {
+  .toolbar:has(.ocrBtn) .toolBtn svg {
+    display: none;
+  }
+  .toolbar:has(.ocrBtn) {
+    gap: 3px;
+    padding-inline: 9px;
+  }
+}
+@media (max-width: 970px) {
+  .toolbar:has(.ocrBtn) .reset {
+    display: none;
+  }
+  .toolbar:has(.ocrBtn) .toolBtn {
+    padding-inline: 5px;
+  }
+}
+@media (max-width: 850px) {
+  .toolbar:has(.ocrBtn) .percent {
+    display: none;
+  }
+  .toolbar:has(.ocrBtn) {
+    gap: 1px;
+  }
+}

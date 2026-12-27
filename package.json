@@ -1,0 +1,23 @@
+{
+  "name": "foliokite-workspace",
+  "private": true,
+  "packageManager": "pnpm@11.20.0",
+  "scripts": {
+    "dev": "pnpm --filter @foliokite/desktop tauri dev",
+    "dev:web": "pnpm --filter @foliokite/desktop dev",
+    "build": "pnpm --filter @foliokite/desktop build",
+    "desktop": "node scripts/build.mjs",
+    "typecheck": "tsc --noEmit",
+    "test": "playwright test",
+    "lint": "prettier --check packages/client/src packages/ui/src apps/desktop/src scripts tests/ui --ignore-unknown && node scripts/boundaries.mjs",
+    "package:local": "pnpm desktop && node scripts/package.mjs"
+  },
+  "devDependencies": {
+    "@playwright/test": "1.61.1",
+    "@types/node": "^24.0.0",
+    "axe-core": "^4.14.1",
+    "pdf-lib": "^1.17.1",
+    "prettier": "^3.10.3",
+    "typescript": "^5.9.3"
+  }
+}

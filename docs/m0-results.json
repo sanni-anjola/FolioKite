@@ -1,0 +1,316 @@
+{
+  "text": {
+    "source": {
+      "pages": 100,
+      "points": [
+        612,
+        792
+      ],
+      "encoding": "vector",
+      "bytes": 258729,
+      "sha256": "c0e1298e33da79cb4255dad4b289d0c49bc900ba925b9a6858ea91ae891b2751",
+      "first_record": 1,
+      "last_record": 100,
+      "phrase": "Please review the delivery record before signing"
+    },
+    "runs": [
+      {
+        "profile": "lossless",
+        "bytes": 74198,
+        "seconds": 0.237,
+        "peak_rss_bytes": 6406144,
+        "sample_pages": [
+          1,
+          51,
+          100
+        ],
+        "validated": true
+      },
+      {
+        "profile": "detail",
+        "bytes": 74209,
+        "seconds": 0.023,
+        "peak_rss_bytes": 6619136,
+        "sample_pages": [
+          1,
+          51,
+          100
+        ],
+        "validated": true
+      },
+      {
+        "profile": "balanced",
+        "bytes": 97812,
+        "seconds": 0.183,
+        "peak_rss_bytes": 44253184,
+        "sample_pages": [
+          1,
+          51,
+          100
+        ],
+        "validated": true
+      },
+      {
+        "profile": "compact",
+        "bytes": 97812,
+        "seconds": 0.136,
+        "peak_rss_bytes": 43417600,
+        "sample_pages": [
+          1,
+          51,
+          100
+        ],
+        "validated": true
+      }
+    ],
+    "recommended": "lossless"
+  },
+  "scan": {
+    "source": {
+      "pages": 3,
+      "points": [
+        612,
+        792
+      ],
+      "encoding": "flate",
+      "bytes": 8480090,
+      "sha256": "c34f3f9b0d46b4935ca2620d1d34e9e2c36f6cd40a914e09001b7d68c729a438",
+      "first_record": 1,
+      "last_record": 3,
+      "phrase": "Please review the delivery record before signing"
+    },
+    "runs": [
+      {
+        "profile": "lossless",
+        "bytes": 8479097,
+        "seconds": 0.232,
+        "peak_rss_bytes": 11485184,
+        "sample_pages": [
+          1,
+          2,
+          3
+        ],
+        "min_similarity": 0.994,
+        "validated": true
+      },
+      {
+        "profile": "detail",
+        "bytes": 2384091,
+        "seconds": 0.154,
+        "peak_rss_bytes": 24051712,
+        "sample_pages": [
+          1,
+          2,
+          3
+        ],
+        "min_similarity": 0.9976,
+        "validated": true
+      },
+      {
+        "profile": "balanced",
+        "bytes": 251835,
+        "seconds": 0.173,
+        "peak_rss_bytes": 33177600,
+        "sample_pages": [
+          1,
+          2,
+          3
+        ],
+        "min_similarity": 0.9988,
+        "validated": true
+      },
+      {
+        "profile": "compact",
+        "bytes": 122691,
+        "seconds": 0.148,
+        "peak_rss_bytes": 32817152,
+        "sample_pages": [
+          1,
+          2,
+          3
+        ],
+        "min_similarity": 0.9976,
+        "validated": true
+      },
+      {
+        "profile": "ocr",
+        "bytes": 8494421,
+        "seconds": 0.912,
+        "peak_rss_bytes": 81018880,
+        "max_anchor_offset_points": 5.286,
+        "overlay_min_similarity": 1.0,
+        "sample_pages": [
+          1,
+          2,
+          3
+        ],
+        "min_similarity": 0.994,
+        "validated": true
+      },
+      {
+        "profile": "searchable",
+        "bytes": 265223,
+        "seconds": 1.042,
+        "peak_rss_bytes": 80920576,
+        "max_anchor_offset_points": 5.286,
+        "overlay_min_similarity": 1.0,
+        "sample_pages": [
+          1,
+          2,
+          3
+        ],
+        "min_similarity": 0.9988,
+        "validated": true
+      }
+    ],
+    "recommended": "balanced"
+  },
+  "jpeg": {
+    "source": {
+      "pages": 16,
+      "points": [
+        612,
+        792
+      ],
+      "encoding": "jpeg",
+      "bytes": 52608798,
+      "sha256": "4dfb611d58b1772a17798ecd870d3684844e2484d7e8d37ce3d802f1ce2cd738",
+      "first_record": 1,
+      "last_record": 16,
+      "phrase": "Please review the delivery record before signing"
+    },
+    "runs": [
+      {
+        "profile": "lossless",
+        "bytes": 52601974,
+        "seconds": 0.018,
+        "peak_rss_bytes": 12664832,
+        "sample_pages": [
+          1,
+          9,
+          16
+        ],
+        "min_similarity": 0.9976,
+        "validated": true
+      },
+      {
+        "profile": "detail",
+        "bytes": 12730846,
+        "seconds": 1.218,
+        "peak_rss_bytes": 29212672,
+        "sample_pages": [
+          1,
+          9,
+          16
+        ],
+        "min_similarity": 0.9976,
+        "validated": true,
+        "estimated_bytes": 12731773
+      },
+      {
+        "profile": "balanced",
+        "bytes": 1334093,
+        "seconds": 0.617,
+        "peak_rss_bytes": 38387712,
+        "sample_pages": [
+          1,
+          9,
+          16
+        ],
+        "min_similarity": 1.0,
+        "validated": true,
+        "estimated_bytes": 1345637
+      },
+      {
+        "profile": "compact",
+        "bytes": 642405,
+        "seconds": 0.569,
+        "peak_rss_bytes": 37666816,
+        "sample_pages": [
+          1,
+          9,
+          16
+        ],
+        "min_similarity": 0.9976,
+        "validated": true,
+        "estimated_bytes": 653605
+      }
+    ],
+    "recommended": "balanced",
+    "forecast_seconds": 0.602
+  },
+  "large": {
+    "source": {
+      "pages": 320,
+      "points": [
+        612,
+        792
+      ],
+      "encoding": "jpeg",
+      "bytes": 1053118374,
+      "sha256": "cd94b165ba67b382e62815b908550d6f259882e02224ec485fafcd15d915c281",
+      "first_record": 1,
+      "last_record": 320,
+      "phrase": "Please review the delivery record before signing"
+    },
+    "runs": [
+      {
+        "profile": "lossless",
+        "bytes": 1052975199,
+        "seconds": 0.396,
+        "peak_rss_bytes": 22478848,
+        "sample_pages": [
+          1,
+          161,
+          320
+        ],
+        "min_similarity": 0.9942,
+        "validated": true
+      },
+      {
+        "profile": "detail",
+        "bytes": 255194944,
+        "seconds": 24.368,
+        "peak_rss_bytes": 45105152,
+        "sample_pages": [
+          1,
+          161,
+          320
+        ],
+        "min_similarity": 0.9976,
+        "validated": true,
+        "estimated_bytes": 255227359
+      },
+      {
+        "profile": "balanced",
+        "bytes": 26881767,
+        "seconds": 10.528,
+        "peak_rss_bytes": 57360384,
+        "sample_pages": [
+          1,
+          161,
+          320
+        ],
+        "min_similarity": 0.9988,
+        "validated": true,
+        "estimated_bytes": 27104901
+      },
+      {
+        "profile": "compact",
+        "bytes": 12934345,
+        "seconds": 10.115,
+        "peak_rss_bytes": 56311808,
+        "sample_pages": [
+          1,
+          161,
+          320
+        ],
+        "min_similarity": 0.9965,
+        "validated": true,
+        "estimated_bytes": 13196442
+      }
+    ],
+    "recommended": "balanced",
+    "forecast_seconds": 0.597
+  }
+}

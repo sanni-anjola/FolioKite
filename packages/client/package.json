@@ -1,0 +1,9 @@
+{
+  "name": "@foliokite/client",
+  "private": true,
+  "type": "module",
+  "exports": "./src/index.ts",
+  "dependencies": {
+    "pdfjs-dist": "^5.4.624"
+  }
+}

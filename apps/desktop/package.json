@@ -1,0 +1,28 @@
+{
+  "name": "@foliokite/desktop",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "tauri": "tauri"
+  },
+  "dependencies": {
+    "@foliokite/client": "workspace:*",
+    "@foliokite/ui": "workspace:*",
+    "@tauri-apps/api": "^2",
+    "react": "^19.2",
+    "react-dom": "^19.2",
+    "pdf-lib": "^1.17.1"
+  },
+  "devDependencies": {
+    "@types/react": "^19",
+    "@types/react-dom": "^19",
+    "@tauri-apps/cli": "^2",
+    "@vitejs/plugin-react": "^5",
+    "vite": "^7.3.0",
+    "@tailwindcss/vite": "^4.1.0",
+    "tailwindcss": "^4.1.0"
+  }
+}

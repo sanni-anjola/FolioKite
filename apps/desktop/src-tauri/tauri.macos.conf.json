@@ -1,0 +1,1 @@
+{ "bundle": { "resources": ["engine/"], "targets": ["app"], "macOS": { "signingIdentity": "-" } } }

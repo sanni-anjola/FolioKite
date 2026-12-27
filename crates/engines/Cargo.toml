@@ -1,0 +1,21 @@
+[package]
+name = "foliokite-engines"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[dependencies]
+foliokite-core = { path = "../core" }
+serde_json.workspace = true
+tempfile = "3"
+serde.workspace = true
+image = { version = "0.25.9", default-features = false, features = ["jpeg", "png"] }
+base64 = "0.22"
+fs2 = "0.4"
+pdf-writer = "0.15"
+flate2 = "1"
+crc32fast = "1"
+
+[[bin]]
+name = "foliokite-m0"
+path = "src/main.rs"
