@@ -56,12 +56,32 @@ jobs:
         run: scripts/signatures/.venv/bin/python tests/m11/validate.py
       - if: runner.os == 'Windows'
         run: scripts/signatures/.venv/Scripts/python.exe tests/m11/validate.py
+      # The page tests look at finished pages with Poppler.
+      - name: Install Poppler
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $zip = "$env:RUNNER_TEMP\poppler.zip"
+          Invoke-WebRequest https://github.com/oschwartz10612/poppler-windows/releases/download/v26.02.0-0/Release-26.02.0-0.zip -OutFile $zip -MaximumRetryCount 5 -RetryIntervalSec 5
+          if ((Get-FileHash $zip -Algorithm SHA256).Hash -ne '993e4a94376ed712fafc7058d724ea0b943d118bbd2305cd9ed55174eb85cda5') { throw "Unexpected Poppler archive" }
+          Expand-Archive $zip "$env:RUNNER_TEMP\poppler"
+          $exe = Get-ChildItem "$env:RUNNER_TEMP\poppler" -Recurse -Filter pdftoppm.exe | Select-Object -First 1
+          if (!$exe) { throw "Cannot find pdftoppm" }
+          "POPPLER=$($exe.DirectoryName)" >> $env:GITHUB_ENV
       - run: pnpm typecheck
       - if: runner.os == 'Linux'
         run: pnpm lint
       - run: cargo fmt --all --check
       - run: cargo clippy --locked --workspace --all-targets -- -D warnings
-      - run: cargo test --locked --workspace --no-fail-fast
+      - if: runner.os != 'Windows'
+        run: cargo test --locked --workspace --no-fail-fast
+      # Git brings another pdftotext, so Poppler comes first. Only the tests may
+      # see it, or its libraries could end up in the package.
+      - if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $env:PATH = "$env:POPPLER;$env:PATH"
+          cargo test --locked --workspace --no-fail-fast
       - if: runner.os == 'Linux'
         run: |
           pnpm exec playwright install --with-deps chromium
