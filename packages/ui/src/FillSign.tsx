@@ -323,7 +323,7 @@ export function MarkPanel({
           </button>
         ))}
         <button
-          aria-label="Undo mark"
+          aria-label="Undo last change"
           title={hint('Undo', mod + ' Z')}
           disabled={!undo}
           onClick={undo}

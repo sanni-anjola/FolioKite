@@ -381,15 +381,15 @@ test('Undo follows that order inside every mode, by key and by button', async ({
   await expect(mode(page, 'Comment')).toHaveAttribute('aria-pressed', 'true')
   await page.keyboard.press('ControlOrMeta+z')
   await expect(art).toHaveCount(0)
-  await expect(button(page, 'Undo annotation')).toBeDisabled()
+  await expect(button(page, 'Undo last change')).toBeDisabled()
 
   await highlight(page)
   await tick(page)
-  await button(page, 'Undo mark').click()
+  await button(page, 'Undo last change').click()
   await expect(marks).toHaveCount(0)
-  await button(page, 'Undo mark').click()
+  await button(page, 'Undo last change').click()
   await expect(art).toHaveCount(0)
-  await expect(button(page, 'Undo mark')).toBeDisabled()
+  await expect(button(page, 'Undo last change')).toBeDisabled()
 
   // While people type, only their letters go.
   await highlight(page)

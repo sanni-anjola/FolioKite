@@ -358,7 +358,7 @@ function ReviewKit({ draft: d, undo }: { draft: Draft; undo?: () => void }) {
         </div>
         <button
           className="toolBtn"
-          aria-label="Undo annotation"
+          aria-label="Undo last change"
           title={hint('Undo', mod + ' Z')}
           disabled={!undo}
           onClick={undo}
