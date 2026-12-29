@@ -42,6 +42,10 @@ pub struct Redaction {
     pub areas: Vec<Area>,
     /// Turn pages without a box into pictures as well.
     pub all: bool,
+    /// Keep the comments on pages without a box. Their words and names can be
+    /// what people want gone, so they stay only on request.
+    #[serde(default)]
+    pub comments: bool,
 }
 
 /// Reads a stream of the finished file, up to a number of bytes.
@@ -81,6 +85,7 @@ struct Picture {
 
 pub struct Job {
     plan: Rotation,
+    comments: bool,
     scratch: tempfile::TempDir,
     /// The pages that become pictures, with their size and boxes.
     todo: BTreeMap<u32, ([f64; 2], Vec<Area>)>,
@@ -128,15 +133,22 @@ fn portable(meta: &Value, page: &Value) -> bool {
 }
 /// Links inside the document name places by their headings, and lead nowhere in
 /// the copy. Links to websites are part of what the page shows.
-fn keep(meta: &Value, annotation: &Value) -> bool {
+fn keep(meta: &Value, annotation: &Value, comments: bool) -> bool {
     let a = resolve(meta, annotation);
-    let hidden = resolve(meta, &a["/F"]).as_u64().is_some_and(|f| f & 2 != 0);
-    !hidden
-        && (a["/Subtype"] != "/Link"
-            || (a["/Dest"].is_null() && {
-                let action = resolve(meta, &a["/A"]);
-                action["/S"] == "/URI" && action["/Next"].is_null()
-            }))
+    // Invisible, hidden or not for the screen: nobody saw it before saving.
+    if resolve(meta, &a["/F"])
+        .as_u64()
+        .is_some_and(|f| f & 0b10_0011 != 0)
+    {
+        return false;
+    }
+    if a["/Subtype"] != "/Link" {
+        return comments;
+    }
+    a["/Dest"].is_null() && {
+        let action = resolve(meta, &a["/A"]);
+        action["/S"] == "/URI" && action["/Next"].is_null()
+    }
 }
 
 impl Document {
@@ -180,6 +192,7 @@ impl Document {
         let pages = todo.keys().copied().collect();
         let job = Job {
             plan,
+            comments: redaction.comments,
             scratch: workspace::directory().map_err(|_| WRITE_ERROR)?,
             todo,
             done: BTreeMap::new(),
@@ -473,7 +486,7 @@ impl Job {
             }
             let kept: Vec<_> = annotations(&meta, &dict)
                 .into_iter()
-                .filter(|a| keep(&meta, a))
+                .filter(|a| keep(&meta, a, self.comments))
                 .cloned()
                 .collect();
             let fields = dict.as_object_mut().ok_or(INVALID)?;
@@ -559,6 +572,15 @@ impl Job {
                 ]
                 .iter()
                 .any(|t| dict["/Type"] == *t)
+            {
+                return Err(UNSAFE.into());
+            }
+        }
+        for page in pages {
+            let dict = resolve(&meta, &page["object"]);
+            if !annotations(&meta, dict)
+                .into_iter()
+                .all(|a| keep(&meta, a, self.comments))
             {
                 return Err(UNSAFE.into());
             }

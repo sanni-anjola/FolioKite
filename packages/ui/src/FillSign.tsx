@@ -19,6 +19,7 @@ import type { Stamp } from './SignatureDialog'
 import { StampArt } from './StampArt'
 import { hint, mod } from './keys'
 import { PanelHead } from './ToolsPanel'
+import { past, type Past } from './past'
 import './fill-sign.css'
 
 type Tool = 'Text' | 'Date' | 'Tick' | 'Cross' | 'Signature' | 'Initials' | 'Stamp'
@@ -61,7 +62,7 @@ function textArt(text: string, height = 18): Stamp {
 }
 const original: Entry[] = []
 /** Everything about the drafts that undoing a later step has to bring back. */
-export type MarkState = { items: Entry[]; saved: Entry[]; history: Entry[][] }
+export type MarkState = { items: Entry[]; saved: Entry[]; history: Past<Entry[]>[] }
 const nothing: MarkState = { items: original, saved: original, history: [] }
 export const markCount = (state: MarkState) => state.items.filter((v) => !blank(v)).length
 
@@ -71,7 +72,7 @@ export function useMarks(go: (page: number) => void) {
   const [dialog, open] = useState<'Initials' | 'Signature' | 'Stamp'>()
   const [stamp, setStamp] = useState<Stamp>()
   const [items, setItems] = useState(original)
-  const [history, remember] = useState<Entry[][]>([])
+  const [history, remember] = useState<Past<Entry[]>[]>([])
   const [saved, setSaved] = useState(original)
   const [selected, select] = useState<number>()
   const [editing, edit] = useState<number>()
@@ -85,8 +86,8 @@ export function useMarks(go: (page: number) => void) {
     setItems(next)
   }
   const commit = (next: Entry[]) => {
-    const previous = latest.current
-    remember((old) => [...old.slice(-49), previous])
+    const before = past(latest.current)
+    remember((old) => [...old.slice(-49), before])
     replace(next)
     warn('')
   }
@@ -149,7 +150,7 @@ export function useMarks(go: (page: number) => void) {
     const entry = latest.current.find((v) => v.id === editing)
     edit(undefined)
     if (entry && blank(entry)) {
-      const prior = history.at(-1)
+      const prior = history.at(-1)?.was
       if (prior && !prior.some((v) => v.id === entry.id)) {
         replace(prior)
         remember((h) => h.slice(0, -1))
@@ -177,7 +178,7 @@ export function useMarks(go: (page: number) => void) {
     edited.current = true
   }
   const undo = () => {
-    const prev = history.at(-1)
+    const prev = history.at(-1)?.was
     if (!prev) return
     const changed = prev.find((v) => !items.includes(v)) ?? items.find((v) => !prev.includes(v))
     clear()
@@ -242,6 +243,8 @@ export function useMarks(go: (page: number) => void) {
     editing,
     error,
     canUndo: !!history.length,
+    /** When the change was made that undo takes back. */
+    changedAt: history.at(-1)?.at,
     dirty: items !== saved && !!(items.length || saved.length),
     has: items.some((v) => !blank(v)),
     start() {

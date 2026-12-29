@@ -3,6 +3,7 @@ import { FileX2, Square, TextSelect, Undo2 } from 'lucide-react'
 import type { Area, Output, Reader } from '@foliokite/client'
 import { coordinates, selectedLines } from './Review'
 import { doneText } from './Changes'
+import { matches } from './Reading'
 import { ToolPanel } from './ToolPanel'
 import { findBoxes, offstage, type Box } from './words'
 
@@ -15,6 +16,7 @@ export function useRedaction() {
   const [history, remember] = useState<Entry[][]>([])
   const [tool, choose] = useState<'text' | 'area'>('text')
   const [all, setAll] = useState(false)
+  const [comments, keepComments] = useState(false)
   const [error, warn] = useState('')
   const serial = useRef(0)
   const latest = useRef(items)
@@ -39,6 +41,9 @@ export function useRedaction() {
     choose,
     all,
     setAll,
+    /** Whether comments on pages without a box stay in the copy. */
+    comments,
+    keepComments,
     error,
     warn,
     canUndo: history.length > 0,
@@ -64,6 +69,7 @@ export function useRedaction() {
       replace(nothing)
       remember([])
       setAll(false)
+      keepComments(false)
       warn('')
     },
     payload: (): Area[] =>
@@ -79,8 +85,22 @@ const percent = ({ x, y, width, height }: Box) => ({
   height: height * 100 + '%',
 })
 
+type Remark = { page: number; text: string; author?: string }
+const comments = (n: number) => (n === 1 ? '1 comment' : n + ' comments')
+
 /** The boxes on one page, and the pointer that draws them. */
-export function RedactLayer({ draft, n, turns }: { draft: Redaction; n: number; turns: number }) {
+export function RedactLayer({
+  draft,
+  n,
+  turns,
+  fixed,
+}: {
+  draft: Redaction
+  n: number
+  turns: number
+  /** The copy is made. More boxes would not be in it, so this only shows them. */
+  fixed: boolean
+}) {
   const ref = useRef<HTMLDivElement>(null)
   const start = useRef<{ id: number; at: [number, number] }>(undefined)
   const [drawn, draw] = useState<Box>()
@@ -89,7 +109,7 @@ export function RedactLayer({ draft, n, turns }: { draft: Redaction; n: number; 
   const selecting = draft.tool === 'text'
   useEffect(() => {
     const el = ref.current!
-    if (!selecting) return
+    if (!selecting || fixed) return
     // Only a selection that starts on this page counts, wherever it ends.
     let dragging = false
     function begin(e: MouseEvent) {
@@ -136,15 +156,15 @@ export function RedactLayer({ draft, n, turns }: { draft: Redaction; n: number; 
       document.removeEventListener('mousedown', begin, true)
       document.removeEventListener('mouseup', finish)
     }
-  }, [selecting, n, turns])
+  }, [selecting, fixed, n, turns])
   const point = (e: PointerEvent) =>
     coordinates(ref.current!, { width: 1, height: 1 }, turns)(e.clientX, e.clientY)
   return (
     <div
       ref={ref}
-      className={'redactLayer' + (selecting ? '' : ' drawing')}
+      className={'redactLayer' + (selecting || fixed ? '' : ' drawing')}
       onPointerDown={(e) => {
-        if (selecting || e.button !== 0 || e.target !== e.currentTarget) return
+        if (selecting || fixed || e.button !== 0 || e.target !== e.currentTarget) return
         e.preventDefault()
         e.currentTarget.setPointerCapture(e.pointerId)
         start.current = { id: e.pointerId, at: point(e) }
@@ -168,16 +188,20 @@ export function RedactLayer({ draft, n, turns }: { draft: Redaction; n: number; 
     >
       {draft.items
         .filter((v) => v.page === n)
-        .map((v) => (
-          <button
-            key={v.id}
-            className="blackBox"
-            style={percent(v)}
-            aria-label={'Remove box on page ' + n}
-            title="Click to remove this box"
-            onClick={() => draft.remove(v.id)}
-          />
-        ))}
+        .map((v) =>
+          fixed ? (
+            <span key={v.id} className="blackBox" style={percent(v)} />
+          ) : (
+            <button
+              key={v.id}
+              className="blackBox"
+              style={percent(v)}
+              aria-label={'Remove box on page ' + n}
+              title="Click to remove this box"
+              onClick={() => draft.remove(v.id)}
+            />
+          ),
+        )}
       {drawn && <span className="blackBox" style={percent(drawn)} />}
     </div>
   )
@@ -190,9 +214,15 @@ export function RedactPanel({
   pages,
   go,
   apply,
+  remarks,
+  others,
   ...panel
 }: {
   draft: Redaction
+  /** Every comment in the file. */
+  remarks: Remark[]
+  /** Those on pages without a box. */
+  others: Remark[]
   reader: Reader
   page: number
   pages: number
@@ -207,9 +237,15 @@ export function RedactPanel({
 }) {
   const [query, setQuery] = useState('')
   const [found, setFound] = useState('')
+  /** The words that people marked, to look for them in comments as well. */
+  const [words, setWords] = useState<string[]>([])
   const [reading, setReading] = useState<number>()
   const search = useRef<AbortController>(undefined)
   useEffect(() => () => search.current?.abort(), [])
+  const mentions = (list: Remark[], words: string[]) =>
+    list.filter((c) =>
+      words.some((w) => matches(c.text, w).length || matches(c.author ?? '', w).length),
+    ).length
   const markAll = async () => {
     const words = query.trim()
     if (!words) return
@@ -233,14 +269,17 @@ export function RedactPanel({
       }
       if (control.signal.aborted) return
       if (areas.length && !draft.addMany(areas)) return
+      setWords((old) => [...old.filter((w) => w !== words), words])
       const places = count === 1 ? '1 place' : count + ' places'
+      const noted = mentions(remarks, [words])
       setFound(
         (count ? 'Marked ' + places + '.' : 'Not found.') +
           (silent
             ? ' ' +
               (silent === 1 ? '1 page has' : silent + ' pages have') +
               ' no searchable text, so look there yourself.'
-            : ''),
+            : '') +
+          (noted ? ' Also in ' + comments(noted) + '.' : ''),
       )
     } catch {
       if (!control.signal.aborted) setFound('Couldn’t read every page. Mark the rest yourself.')
@@ -251,6 +290,7 @@ export function RedactPanel({
   const byPage = new Map<number, number>()
   for (const { page } of draft.items) byPage.set(page, (byPage.get(page) ?? 0) + 1)
   const marked = [...byPage].sort(([a], [b]) => a - b)
+  const told = draft.comments ? mentions(others, words) : 0
   return (
     <ToolPanel
       title="Redact"
@@ -262,6 +302,14 @@ export function RedactPanel({
             <b>What was under the black boxes is gone.</b> FolioKite read the finished copy again to
             make sure.
           </p>
+          {others.length > 0 && (
+            <p>
+              {draft.comments
+                ? comments(others.length) +
+                  ' on other pages stayed in the copy. Read them before you save.'
+                : comments(others.length) + ' on other pages left out as well.'}
+            </p>
+          )}
           <p>
             Look through the pages before you save. Anything still visible is still in the copy.
           </p>
@@ -357,6 +405,25 @@ export function RedactPanel({
           </div>
         </div>
       )}
+      {others.length > 0 && (
+        <label className="check">
+          <input
+            type="checkbox"
+            checked={draft.comments}
+            onChange={(e) => draft.keepComments(e.target.checked)}
+          />
+          <span>
+            Keep comments on other pages
+            <small>
+              There {others.length === 1 ? 'is 1' : 'are ' + others.length}. Without this, the
+              highlights, notes and text boxes there are left out, too.
+            </small>
+          </span>
+        </label>
+      )}
+      {told > 0 && (
+        <p role="alert">{comments(told)} you keep would still show a word you marked.</p>
+      )}
       <label className="check">
         <input
           type="checkbox"
@@ -372,8 +439,8 @@ export function RedactPanel({
         Redact
       </button>
       <small className="hint">
-        Pages with a box become pictures. Contents, attachments, links inside the document and file
-        details are left out of the copy.
+        Pages with a box become pictures. Comments, contents, attachments, links inside the document
+        and file details are left out of the copy.
       </small>
     </ToolPanel>
   )

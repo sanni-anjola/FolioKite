@@ -8,6 +8,9 @@ Select text, draw a box, cover a whole page, or mark a word on every page. Then 
 
 - Every page with a box becomes a picture. Rust paints the boxes into that picture before it goes into the PDF, so the words, vectors and images under them are never copied. Pages without a box keep their text.
 - Bookmarks, links inside the document, attachments, form fields, comments, layers, tags and file details are left out of the copy. A file with layers turns into pictures completely, and so does any page with an attachment, a form field or something else that can hide text. **Make every page a picture** does this on request.
+- Comments are left out on every page, also on pages without a box: a note, or the name of whoever wrote it, can hold what people want gone. This includes highlights, text boxes and stamps from other apps. **Keep comments on other pages** leaves them in, and warns when one of them has a word that was marked. Comments that no screen shows go in any case. Links to websites stay, with their address.
+- After **Redact**, **Before** only shows the boxes. **Change settings** goes back to them and drops the result.
+- Nothing can be printed while there are boxes that aren't applied yet. After that, only the result is printed.
 - The finished copy is read again before it is offered. If anything is in doubt, FolioKite refuses to save it and says why.
 - Redacted pages have no searchable text. OCR on the saved copy adds it again, without the hidden parts.
 - **Mark a word everywhere** finds what Search finds, including a word that a hyphen splits at the end of a line. Words in pictures, other spellings, words split without a hyphen and words that run on to the next page need a box by hand. It says how many pages have no text.

@@ -349,8 +349,8 @@ fn nothing_of_the_secret_is_left() {
     assert!(dark(&saved, 1, [0.1, 0.42, 0.8, 0.62]));
     // The line outside the boxes is still there to read.
     assert!(!dark(&saved, 1, [0.1, 0.75, 0.6, 0.85]));
-    // The other page keeps its text, look, font named like a page entry, note
-    // and web link.
+    // The other page keeps its text, look, font named like a page entry and web
+    // link. Its note is gone.
     let second = page_text(&saved, 2);
     for words in ["Second page", "Bold name", "Inside a form"] {
         assert!(second.contains(words), "{words} in {second}");
@@ -360,7 +360,7 @@ fn nothing_of_the_secret_is_left() {
             .args(["--json", "--json-key=qpdf"])
             .arg(&saved),
     );
-    assert!(contains(&raw, b"Fine to keep"));
+    assert!(!contains(&raw, b"Fine to keep"));
     assert!(contains(&raw, b"https://example.com/kept"));
     for gone in ["JavaScript", "/GoTo", "/Dest", "/Outlines", "/Metadata"] {
         assert!(!contains(&raw, gone.as_bytes()), "{gone}");
@@ -371,6 +371,84 @@ fn nothing_of_the_secret_is_left() {
             .into_luma8()
     };
     assert_eq!(look(&saved).dimensions(), look(&source).dimensions());
+}
+
+/// The same name is on a page with a box and in comments on another one.
+#[test]
+fn comments_on_other_pages_stay_only_on_request() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut objects = vec![
+        (1, "<< /Type /Catalog /Pages 2 0 R >>".into()),
+        (2, "<< /Type /Pages /Count 2 /Kids [3 0 R 4 0 R] >>".into()),
+        (3, "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 400 500] /Contents 5 0 R /Resources << /Font << /F1 7 0 R >> >> >>".into()),
+        (4, "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 400 500] /Contents 6 0 R /Resources << /Font << /F1 7 0 R >> >> /Annots [8 0 R 9 0 R 10 0 R 11 0 R 12 0 R 13 0 R] >>".into()),
+        (5, stream("", &format!("BT /F1 24 Tf 60 400 Td ({SECRET}) Tj ET"))),
+        (6, stream("", "BT /F1 18 Tf 60 400 Td (Second page) Tj ET")),
+        (7, "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>".into()),
+    ];
+    let note = |id: usize, kind: &str, more: String| {
+        (
+            id,
+            format!("<< /Type /Annot /Subtype /{kind} /Rect [60 200 90 230] {more} >>"),
+        )
+    };
+    objects.extend([
+        // A closed note with its window, the reply to it, and who wrote a mark.
+        note(
+            8,
+            "Text",
+            format!("/Contents ({SECRET} called) /Popup 9 0 R"),
+        ),
+        note(9, "Popup", "/Parent 8 0 R".into()),
+        note(
+            10,
+            "Text",
+            format!("/Contents (Yes) /RC (<p>{SECRET}</p>) /IRT 8 0 R"),
+        ),
+        note(
+            11,
+            "Highlight",
+            format!("/T ({SECRET}) /QuadPoints [60 230 90 230 60 200 90 200]"),
+        ),
+        note(
+            12,
+            "Link",
+            "/A << /S /URI /URI (https://example.com/kept) >>".into(),
+        ),
+        // Never shown on the screen, so nobody could decide to keep it.
+        note(13, "Text", "/F 32 /Contents (Unseen)".into()),
+    ]);
+    let mut raw = Raw::new();
+    raw.revise(&objects, 14, "");
+    let source = dir.path().join("notes.pdf");
+    fs::write(&source, raw.data).unwrap();
+    let doc = read(&source);
+    let areas = json!([{"page": 1, "x": 0.1, "y": 0.1, "width": 0.8, "height": 0.2}]);
+    let make = |order: Value, name: &str| {
+        let (pages, result) = redact(&doc, &source, order, Rotation::default());
+        assert_eq!(pages, [1]);
+        let saved = dir.path().join(name);
+        result.save(&doc, &saved, &no()).unwrap();
+        assert!(page_text(&saved, 2).contains("Second page"));
+        let raw = output(
+            Command::new(engine())
+                .args(["--json", "--json-key=qpdf"])
+                .arg(&saved),
+        );
+        assert!(contains(&raw, b"https://example.com/kept"));
+        assert!(!contains(&raw, b"Unseen"));
+        saved
+    };
+    // Without a word about comments, they go.
+    let clean = make(json!({"areas": areas, "all": false}), "clean.pdf");
+    assert_eq!(traces(&clean), Vec::<String>::new());
+    assert!(read(&clean).comments(&no()).unwrap().is_empty());
+    let kept = make(
+        json!({"areas": areas, "all": false, "comments": true}),
+        "kept.pdf",
+    );
+    assert_eq!(read(&kept).comments(&no()).unwrap().len(), 3);
+    assert!(!traces(&kept).is_empty());
 }
 
 #[test]
@@ -476,7 +554,7 @@ fn redaction_holds_with_other_changes_before_and_after_it() {
         "marks": [{"page": 1, "turns": 0, "kind": "text", "text": SECRET, "x": 60, "y": 260, "width": 120, "height": 20}],
         "review": {"flatten": false, "edits": [
             {"page": 1, "kind": "note", "color": [255, 190, 20], "at": [60, 200], "text": SECRET},
-            {"page": 2, "kind": "note", "color": [255, 190, 20], "at": [60, 200], "text": "Fine"}
+            {"page": 2, "kind": "note", "color": [255, 190, 20], "at": [60, 200], "text": SECRET}
         ]},
     }));
     let first = doc.apply(&typed, &plain(), &no(), |_| {}).unwrap();
@@ -520,8 +598,5 @@ fn redaction_holds_with_other_changes_before_and_after_it() {
         .into_iter()
         .map(|c| c.text)
         .collect();
-    assert!(
-        left.contains(&"Done".into()) && left.contains(&"Fine".into()),
-        "{left:?}"
-    );
+    assert_eq!(left, ["Done"]);
 }

@@ -84,7 +84,14 @@ async function start(page: Page) {
         case 'save_copy':
         case 'protect_copy':
           if (args.resultId !== undefined && args.resultId !== result) throw Error('Wrong result')
-          return { name: 'Journal-edited.pdf', bytes: 4000 }
+          const edits = args.changes.marks.length + (args.changes.review?.edits.length ?? 0)
+          if (args.resultId !== undefined && edits) throw Error('Close the tool before saving.')
+          return {
+            name: 'Journal-edited.pdf',
+            bytes: 4000,
+            printId: cmd === 'save_copy' && edits ? ++id : undefined,
+          }
+
         case 'export_pages': {
           const known = versions.at(-1)?.id ?? 1
           if (args.groups.flat().some((ref: any) => ref.id !== known)) throw Error('Old pages')
@@ -118,7 +125,7 @@ async function start(page: Page) {
 test.afterEach(async ({ page }) => {
   expect(await page.evaluate(() => (window as any).bad)).toEqual([])
 })
-async function highlight(page: Page) {
+async function highlight(page: Page, count = 1) {
   await mode(page, 'Comment').click()
   await button(page, 'Area').click()
   const box = (await page.locator('.mat .reviewLayer').boundingBox())!
@@ -126,7 +133,7 @@ async function highlight(page: Page) {
   await page.mouse.down()
   await page.mouse.move(box.x + box.width * 0.6, box.y + box.height * 0.4, { steps: 5 })
   await page.mouse.up()
-  await expect(page.locator('.reviewArt')).toHaveCount(1)
+  await expect(page.locator('.reviewArt')).toHaveCount(count)
 }
 async function tick(page: Page) {
   await mode(page, 'Fill & Sign').click()
@@ -312,6 +319,85 @@ test('Undo on the keyboard goes back through tools to the drafts before them', a
   await expect(button(page, 'Save a copy')).toBeVisible()
   await expect(page.locator('.reviewArt')).toHaveCount(0)
   expect(await shape()).toBe('tall')
+})
+
+test('Undo follows the order in which people worked, also after a tool', async ({ page }) => {
+  await start(page)
+  await highlight(page)
+  await tick(page)
+  await highlight(page, 2)
+  await (await crop(page)).getByRole('button', { name: 'Close crop pages' }).click()
+  const left = async () => [
+    await page.locator('.reviewArt').count(),
+    await page.locator('.pageMark').count(),
+  ]
+  const undo = () => page.keyboard.press('ControlOrMeta+z')
+  await undo()
+  await expect.poll(left).toEqual([2, 1])
+  await undo()
+  await expect.poll(left).toEqual([1, 1])
+  await undo()
+  await expect.poll(left).toEqual([1, 0])
+  await undo()
+  await expect.poll(left).toEqual([0, 0])
+  await expect(button(page, 'Save a copy')).toBeVisible()
+})
+
+for (const way of ['Comment', 'Fill & Sign'])
+  test(`a tool opened from Find ends ${way} first`, async ({ page }) => {
+    await start(page)
+    await (way === 'Comment' ? highlight(page) : tick(page))
+    await page.keyboard.press('ControlOrMeta+f')
+    await page.getByRole('textbox', { name: 'Find in document' }).fill('page numbers')
+    await page.getByRole('search').getByRole('button', { name: 'Page numbers' }).click()
+    await button(page, 'Add page numbers').click()
+    await expect(page.locator('.sizePanel')).toContainText('Page numbers added')
+    await ready(page)
+    const sheet = (await page.locator('.mat .sheet').boundingBox())!
+    await page.mouse.move(sheet.x + sheet.width * 0.3, sheet.y + sheet.height * 0.45)
+    await page.mouse.down()
+    await page.mouse.move(sheet.x + sheet.width * 0.6, sheet.y + sheet.height * 0.55, { steps: 4 })
+    await page.mouse.up()
+    await expect(page.locator('.reviewArt, .pageMark')).toHaveCount(0)
+    await page.keyboard.press('ControlOrMeta+s')
+    await expect(page.getByText('Copy saved', { exact: true })).toBeVisible()
+    await button(page, 'Close page numbers').click()
+    await expect(mode(page, 'Read')).toHaveAttribute('aria-pressed', 'true')
+  })
+
+test('undoing the last change gives the keys back to the page', async ({ page }) => {
+  await start(page)
+  await highlight(page)
+  await button(page, 'Read').click()
+  await button(page, 'Save 1 change').click()
+  await button(page, 'Undo: 1 comment').click()
+  await expect(list(page)).toHaveCount(0)
+  await expect(button(page, 'Save a copy')).toBeFocused()
+  await page.keyboard.press('ArrowRight')
+  await expect(page.locator('.mat')).toHaveAttribute('data-page', '2')
+  // The next change doesn't open the list again.
+  await highlight(page)
+  await expect(button(page, 'Save 1 change')).toBeVisible()
+  await expect(list(page)).toHaveCount(0)
+})
+
+test('the saved copy stays ready to print until its file is closed', async ({ page }) => {
+  await start(page)
+  await highlight(page)
+  const print = button(page, 'Print')
+  await expect(print).toBeDisabled()
+  await saveChanges(page, 1)
+  await expect(print).toBeEnabled()
+  await use(page, 'Redact')
+  await button(page, 'Close redact').click()
+  await expect(page.locator('.markStatus')).toHaveText('Copy saved')
+  await expect(print).toBeEnabled()
+  // The organizer closes the copy, so it can't be printed from any more.
+  await button(page, 'Pages').click()
+  await expect(page.getByText('Combine')).toBeVisible()
+  await mode(page, 'Read').click()
+  await expect(page.locator('.reviewArt')).toHaveCount(1)
+  await expect(print).toBeDisabled()
 })
 
 test('the page organizer works on every change and gives the drafts back', async ({ page }) => {

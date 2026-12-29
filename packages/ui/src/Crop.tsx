@@ -47,7 +47,18 @@ const handles: Side[][] = [
   ['left'],
 ]
 /** What stays of a page, with handles to change it. */
-export function CropLayer({ draft, n, turns }: { draft: Draft; n: number; turns: number }) {
+export function CropLayer({
+  draft,
+  n,
+  turns,
+  fixed,
+}: {
+  draft: Draft
+  n: number
+  turns: number
+  /** The pages are cropped already, so this only shows how. */
+  fixed: boolean
+}) {
   const ref = useRef<HTMLDivElement>(null)
   const drag = useRef<{ sides: Side[]; from: [number, number]; edges: Edges }>(undefined)
   if (!draft.span || n < draft.span.from || n > draft.span.to) return null
@@ -89,7 +100,7 @@ export function CropLayer({ draft, n, turns }: { draft: Draft; n: number; turns:
   }
   const events = { onPointerMove: move, onLostPointerCapture: end }
   return (
-    <div className="cropLayer" ref={ref} aria-hidden>
+    <div className={'cropLayer' + (fixed ? ' fixed' : '')} ref={ref} aria-hidden>
       <div
         className="cropFrame"
         style={{
@@ -101,15 +112,16 @@ export function CropLayer({ draft, n, turns }: { draft: Draft; n: number; turns:
         onPointerDown={(e) => begin(e, [])}
         {...events}
       >
-        {handles.map((sides) => (
-          <span
-            key={sides.join()}
-            className="cropHandle"
-            data-sides={sides.join(' ')}
-            onPointerDown={(e) => begin(e, sides)}
-            {...events}
-          />
-        ))}
+        {!fixed &&
+          handles.map((sides) => (
+            <span
+              key={sides.join()}
+              className="cropHandle"
+              data-sides={sides.join(' ')}
+              onPointerDown={(e) => begin(e, sides)}
+              {...events}
+            />
+          ))}
       </div>
     </div>
   )
@@ -196,8 +208,10 @@ export function CropPanel({
   const { span, picker } = useSpan(page, pages, 'all')
   const [message, setMessage] = useState('')
   const [typing, setTyping] = useState<{ side: Side; text: string }>()
-  // The layer on the page needs to know, too.
-  useEffect(() => draft.setSpan(span), [span?.from, span?.to])
+  // The layer on the page needs to know, too. A result keeps its own pages.
+  useEffect(() => {
+    if (!panel.output) draft.setSpan(span)
+  }, [span?.from, span?.to, !panel.output])
   const job = useRef<AbortController>(undefined)
   const [checking, setChecking] = useState<number>()
   const stop = () => {

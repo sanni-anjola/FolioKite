@@ -150,6 +150,9 @@ span.blackBox {
   outline: 1.5px solid #0c8a67;
   box-shadow: 0 0 0 9999px #0d1a1799;
 }
+.cropLayer.fixed .cropFrame {
+  pointer-events: none;
+}
 .cropHandle {
   position: absolute;
   width: 22px;

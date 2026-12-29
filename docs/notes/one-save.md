@@ -14,6 +14,8 @@ People highlight, sign, rotate, crop and redact in any order, and save once. The
 
 Tools build on each other, so undoing an earlier one also undoes the later ones. The app names them and asks first. It never repeats a tool on its own: black boxes drawn on one version could miss their place on another. Undoing a tool makes the comments and marks from before it editable again.
 
+Comments, marks and turned pages each keep up to 50 earlier states. One clock (`past.ts`) stamps all of them, so ⌘Z takes back whatever people did last, whichever tool it was in. The stamps stay with the drafts that a tool puts away.
+
 ## Writing
 
 `Document::changed_copy` writes marks first and comments second, each in its own checked pass. Both give new objects the next free numbers and replace the same pages, so one pass can't include the other. Only the last pass turns pages.
@@ -25,4 +27,4 @@ A version remembers that something was redacted, whatever happens to it later. I
 - **Pages** saves its own files. It starts from every change made so far, and going back brings the drafts back.
 - A digital signature covers a finished file, so signing asks people to save and open the copy first.
 - Forms keep their own way of saving.
-- Printing drafts needs a saved copy. The results of tools print directly.
+- Printing drafts needs a saved copy. It stays open for printing until the next save with drafts, or until **Pages** opens. The results of tools print directly.

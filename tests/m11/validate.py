@@ -20,7 +20,8 @@ from pyhanko.pdf_utils.incremental_writer import IncrementalPdfFileWriter
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / 'scripts/signatures'))
 import worker
-from providers import PlatformSigner
+from providers import (
+    PlatformSigner, above, apple_certificates, issuers, windows_certificates)
 
 
 def certificate(key, ca=None, issuer=None, expired=False, tsa=False):
@@ -138,6 +139,58 @@ class Signatures(unittest.TestCase):
             self.make()
             self.assertIn(b"Signature is Valid",self.independent())
             self.dest.unlink()
+
+    def test_intermediate_travels_with_the_signature(self):
+        now = datetime.now(timezone.utc)
+
+        def middle(name, key, ca, issuer, days=2):
+            subject = x509.Name([x509.NameAttribute(x509.NameOID.COMMON_NAME, name)])
+            return (x509.CertificateBuilder().subject_name(subject).issuer_name(ca.subject)
+                    .public_key(key.public_key()).serial_number(x509.random_serial_number())
+                    .not_valid_before(now-timedelta(days=5)).not_valid_after(now+timedelta(days=days))
+                    .add_extension(x509.BasicConstraints(ca=True, path_length=None), True)
+                    .add_extension(x509.KeyUsage(True, False, False, False, False, True, True,
+                                                 False, False), True)
+                    .sign(issuer, hashes.SHA256()))
+        root_key, upper_key, lower_key, key, stranger = (
+            ec.generate_private_key(ec.SECP256R1()) for _ in range(5))
+        root = certificate(root_key)
+        upper = middle("TEST upper", upper_key, root, root_key)
+        lower = middle("TEST lower", lower_key, upper, upper_key)
+        leaf = asn1.Certificate.load(der(certificate(key, lower, lower_key)))
+        # The right name with another key, the root, one that has expired, one
+        # that has nothing to do with it and something that is no certificate.
+        others = [middle("TEST lower", stranger, upper, upper_key), root,
+                  middle("TEST lower", lower_key, upper, upper_key, days=-1),
+                  middle("TEST unrelated", stranger, root, root_key)]
+        store = [b"junk", *map(der, others), der(upper), der(lower)]
+        chain = issuers(leaf, store)
+        self.assertEqual([cert.dump() for cert in chain], [der(lower), der(upper)])
+        self.anchor.write_bytes(der(root))
+        for path, trust in ((chain, "chained"), ([], "unconfirmed")):
+            self.signer = PlatformSigner(
+                leaf, lambda data: key.sign(data, ec.ECDSA(hashes.SHA256())), path)
+            self.make()
+            result, = self.check(self.anchor)
+            self.assertEqual((result["integrity"], result["trust"]), ("intact", trust))
+            self.dest.unlink()
+
+        def broken():
+            raise OSError()
+        self.assertEqual(above(leaf, broken), [])
+
+    @unittest.skipUnless(sys.platform == "darwin", "Apple Security framework")
+    def test_apple_certificates(self):
+        # Apple's own public roots, not a personal keychain.
+        found = apple_certificates("/System/Library/Keychains/SystemRootCertificates.keychain")
+        self.assertGreater(len(found), 50)
+        self.assertTrue(asn1.Certificate.load(found[0]).ca)
+
+    @unittest.skipUnless(sys.platform == "win32", "Windows certificate store")
+    def test_windows_certificates(self):
+        # Reads public certificates only. A new machine can have none.
+        for data in windows_certificates():
+            asn1.Certificate.load(data)
 
     def test_changed_bytes_and_invalid_input(self):
         self.make()

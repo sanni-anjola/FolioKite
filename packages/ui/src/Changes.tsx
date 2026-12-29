@@ -13,6 +13,7 @@ import {
 } from 'lucide-react'
 import type { Rotation } from '@foliokite/client'
 import type { MarkState } from './FillSign'
+import type { Past } from './past'
 import type { ReviewState } from './Review'
 
 export type StepTool = 'resize' | 'compress' | 'ocr' | 'redact' | 'crop' | 'number'
@@ -20,7 +21,9 @@ export type StepTool = 'resize' | 'compress' | 'ocr' | 'redact' | 'crop' | 'numb
 export type Drafts = {
   review?: ReviewState
   marks?: MarkState
-  turns?: { history: Rotation[]; saved: Rotation }
+  turns?: { plan: Rotation; history: Past<Rotation>[]; saved: Rotation }
+  /** The saved copy that has all of them, to print from. */
+  printable?: number
 }
 /** One use of a tool, together with everything that went into the file with it. */
 export type Step = {
@@ -31,6 +34,8 @@ export type Step = {
   depth: number
   /** None while the tool is still open without a result. */
   tool?: StepTool
+  /** Redacting also left out comments on pages without a box. */
+  silenced?: boolean
   drafts: Drafts
 }
 type Part = 'comments' | 'marks' | 'turns' | 'tool'
@@ -60,9 +65,11 @@ export function changesIn(
     marks,
     turned,
     tool,
+    silenced,
   }: Record<'comments' | 'marks', number> & {
     turned: boolean
     tool?: StepTool
+    silenced?: boolean
   },
 ): Change[] {
   const list: Change[] = []
@@ -71,7 +78,11 @@ export function changesIn(
     list.push({ part: 'comments', at, icon: Highlighter, text: count(comments, 'comment') })
   if (marks) list.push({ part: 'marks', at, icon: Signature, text: count(marks, 'filled-in mark') })
   if (turned) list.push({ part: 'turns', at, icon: RotateCw, text: 'Pages rotated' })
-  if (tool) list.push({ part: 'tool', at, icon: done[tool][0], text: done[tool][1] })
+  if (tool) {
+    const [icon, usual] = done[tool]
+    const text = silenced ? 'Private details and comments removed' : usual
+    list.push({ part: 'tool', at, icon, text })
+  }
   return list
 }
 

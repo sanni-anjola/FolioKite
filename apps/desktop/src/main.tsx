@@ -170,7 +170,7 @@ const native: Client = {
     words: (id, number) => invoke('ocr_words', { id, number }),
   },
   redact: {
-    async run(id, plan, areas, all, progress) {
+    async run(id, plan, areas, all, comments, progress) {
       const control = new AbortController()
       rendering = control
       let started = false
@@ -178,7 +178,7 @@ const native: Client = {
         const pages = await invoke<number[]>('redact_begin', {
           id,
           plan,
-          redaction: { areas, all },
+          redaction: { areas, all, comments },
         })
         started = true
         for (const [index, number] of pages.entries()) {

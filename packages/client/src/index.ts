@@ -193,6 +193,8 @@ export interface RedactTools {
     areas: Area[],
     /** Turn every page into a picture, not only the ones with a box. */
     all: boolean,
+    /** Keep the comments on pages without a box. */
+    comments: boolean,
     progress: (stage: string) => void,
   ): Promise<Output>
 }

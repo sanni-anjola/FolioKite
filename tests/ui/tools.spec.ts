@@ -67,8 +67,12 @@ async function start(page: Page, file?: number[], pages = 4) {
         transformCallback: () => 1,
         invoke: async (cmd: string, args: any) => {
           if (cmd === 'plugin:event|listen') return 1
-          if (cmd === 'read_range')
-            return Uint8Array.from(data.slice(args.offset, args.offset + args.length)).buffer
+          // A result can be another file than the one that people opened.
+          const result: number[] = host.result ?? data
+          if (cmd === 'read_range') {
+            const from = args.id === 1 ? data : result
+            return Uint8Array.from(from.slice(args.offset, args.offset + args.length)).buffer
+          }
           if (cmd === 'redact_feed') {
             host.fed.push(Array.from(args))
             return
@@ -88,7 +92,9 @@ async function start(page: Page, file?: number[], pages = 4) {
               return Uint8Array.from(await host.extract(args.number)).buffer
             case 'redact_finish':
               if (host.refuse) throw 'FolioKite couldn’t prove that the hidden content is gone.'
-              return { id: ++id, bytes: data.length, profile: null, limit: null }
+              return { id: ++id, bytes: result.length, profile: null, limit: null }
+            case 'pdf_comments':
+              return host.notes ?? []
             case 'prepare_pdf':
               return { id: ++id, bytes: data.length, profile: null, limit: null }
             case 'apply_changes':
@@ -96,6 +102,7 @@ async function start(page: Page, file?: number[], pages = 4) {
             case 'save_copy':
               return { name: 'Letters-copy.pdf', bytes: 40000 }
             case 'keep_result':
+            case 'print_reader':
             case 'undo_changes':
             case 'set_dirty':
             case 'close_pdf':
@@ -309,6 +316,116 @@ test('selected words get a box, and nothing is lost or saved by accident', async
   await expect(page.getByText('couldn’t prove that the hidden content is gone')).toBeVisible()
   await expect(button(page, 'Next tool')).toHaveCount(0)
   await expect(boxes(page)).toHaveCount(1)
+})
+
+test('a finished redaction can’t be changed, and only the result is printed', async ({ page }) => {
+  await start(page)
+  // The result has nothing on it, so words on paper come from the original.
+  const empty = await PDFDocument.create()
+  for (let n = 1; n <= 4; n++) empty.addPage([420, 560]).drawText('')
+  await page.evaluate((bytes) => ((window as any).result = bytes), Array.from(await empty.save()))
+  await use(page, 'Redact')
+  const panel = page.getByRole('region', { name: 'Redact', exact: true })
+  await button(page, 'Draw a box').click()
+  const drag = async (y: number) => {
+    const sheet = (await page.locator('[data-page="1"] .sheet').boundingBox())!
+    await page.mouse.move(sheet.x + sheet.width * 0.12, sheet.y + sheet.height * y)
+    await page.mouse.down()
+    await page.mouse.move(sheet.x + sheet.width * 0.84, sheet.y + sheet.height * (y + 0.07), {
+      steps: 4,
+    })
+    await page.mouse.up()
+  }
+  await drag(0.23)
+  await expect(boxes(page)).toHaveCount(1)
+
+  // Nothing is hidden yet, so nothing goes to a printer.
+  const dialog = page.getByRole('dialog', { name: 'Print PDF' })
+  await page.keyboard.press('ControlOrMeta+p')
+  await expect(page.getByText('the black boxes hide nothing on paper').first()).toBeVisible()
+  await expect(dialog).toHaveCount(0)
+  await expect(button(page, 'Print')).toBeDisabled()
+  await page.keyboard.press('ControlOrMeta+f')
+  await page.getByRole('textbox', { name: 'Find in document' }).fill('print')
+  // Find lists only tools that work now.
+  await expect(page.getByRole('search').getByRole('status')).toBeVisible()
+  await expect(page.getByRole('search').getByRole('button', { name: /^Print/ })).toHaveCount(0)
+  await button(page, 'Close search').click()
+
+  await panel.getByRole('button', { name: 'Redact', exact: true }).click()
+  await button(page, 'Before').click()
+  const shown = page.locator('.blackBox')
+  await expect(shown).toHaveCount(1)
+  await drag(0.4)
+  await shown.click({ force: true })
+  await expect(shown).toHaveCount(1)
+  await expect(boxes(page)).toHaveCount(0)
+
+  await page.keyboard.press('ControlOrMeta+p')
+  await expect(button(page, 'After')).toHaveAttribute('aria-pressed', 'true')
+  await dialog.getByRole('combobox').first().selectOption('Current page')
+  await button(page, 'Continue to print').click()
+  await expect.poll(async () => (await calls(page, 'print_reader')).length).toBe(1)
+  const ink = await page.locator('.printSheets canvas').evaluate((el) => {
+    const canvas = el as HTMLCanvasElement
+    const all = canvas.getContext('2d')!.getImageData(0, 0, canvas.width, canvas.height).data
+    return all.filter((v, i) => i % 4 === 0 && v < 200).length
+  })
+  expect(ink).toBe(0)
+  await button(page, 'Close print').click()
+
+  // The settings bring the boxes back to change them.
+  await button(page, 'Change settings').click()
+  await expect(boxes(page)).toHaveCount(1)
+  await drag(0.4)
+  await expect(boxes(page)).toHaveCount(2)
+})
+
+test('comments on other pages go too, unless people keep them', async ({ page }) => {
+  await start(page)
+  await page.evaluate(() => {
+    const note = (page: number, text: string, author = 'Reader') => ({
+      page,
+      index: 0,
+      label: 'Note',
+      text,
+      author,
+      editable: true,
+    })
+    ;(window as any).notes = [
+      note(1, 'On a page with a box'),
+      note(3, 'Fine', 'Margaret Willow'),
+      note(3, 'Nothing special'),
+    ]
+  })
+  await use(page, 'Redact')
+  const panel = page.getByRole('region', { name: 'Redact', exact: true })
+  const keep = panel.getByLabel('Keep comments on other pages')
+  await panel.getByLabel('Mark a word everywhere').fill('margaret willow')
+  await button(page, 'Mark').click()
+  await expect(panel).toContainText('Also in 1 comment.')
+  await expect(panel).toContainText('There are 2.')
+  await expect(keep).not.toBeChecked()
+  const warning = panel.getByRole('alert')
+  await expect(warning).toHaveCount(0)
+  expect(await flaws(page, '.sizePanel')).toEqual([])
+  if (process.env.TOOL_FILES)
+    await page.screenshot({ path: process.env.TOOL_FILES + '/comments.png' })
+  await panel.getByRole('button', { name: 'Redact', exact: true }).click()
+  await expect(panel).toContainText('2 comments on other pages left out as well.')
+  await button(page, 'Save 1 change').click()
+  await expect(page.getByRole('listitem').first()).toContainText(
+    'Private details and comments removed',
+  )
+  await page.keyboard.press('Escape')
+
+  await button(page, 'Change settings').click()
+  await keep.check()
+  await expect(warning).toHaveText('1 comment you keep would still show a word you marked.')
+  await panel.getByRole('button', { name: 'Redact', exact: true }).click()
+  await expect(panel).toContainText('2 comments on other pages stayed in the copy.')
+  const sent = (await calls(page, 'redact_begin')) as any
+  expect(sent.map((c: any) => c[1].redaction.comments)).toEqual([false, true])
 })
 
 test('crops with handles, numbers and by trimming', async ({ page }) => {

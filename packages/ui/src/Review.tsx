@@ -31,6 +31,7 @@ import type {
   RGB,
 } from '@foliokite/client'
 import './review.css'
+import { past, type Past } from './past'
 import { reveal } from './reveal'
 import { hint, mod } from './keys'
 import { PanelHead } from './ToolsPanel'
@@ -72,7 +73,7 @@ const units = (edit: ReviewEdit) =>
 export type ReviewState = {
   items: Entry[]
   saved: Entry[]
-  history: Entry[][]
+  history: Past<Entry[]>[]
   flatten: boolean
   savedFlat: boolean
 }
@@ -100,7 +101,7 @@ export function useReview(
   const [saved, remember] = useState(original)
   const [flatten, setFlatten] = useState(false)
   const [savedFlat, saveFlat] = useState(false)
-  const [history, push] = useState<Entry[][]>([])
+  const [history, push] = useState<Past<Entry[]>[]>([])
   const [error, warn] = useState('')
   const [loading, status] = useState('')
   const [existing, found] = useState<PdfComment[]>([])
@@ -170,7 +171,8 @@ export function useReview(
       return
     }
     if (next.some((e) => e.edit.text)) setFlatten(false)
-    push((h) => [...h.slice(-49), items])
+    const before = past(items)
+    push((h) => [...h.slice(-49), before])
     set(next.length ? next : original)
     select(key)
     warn('')
@@ -193,7 +195,7 @@ export function useReview(
     go(row.page)
   }
   const undo = () => {
-    const prev = history.at(-1)
+    const prev = history.at(-1)?.was
     if (!prev) return
     const change = items.find((e, i) => e !== prev[i]) ?? prev.at(-1)
     set(prev)
@@ -255,6 +257,8 @@ export function useReview(
       ),
     undo,
     canUndo: !!history.length,
+    /** When the change was made that undo takes back. */
+    changedAt: history.at(-1)?.at,
     loading,
     error,
     warn,

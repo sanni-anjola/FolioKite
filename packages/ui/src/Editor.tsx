@@ -90,6 +90,7 @@ import { ModeSwitch, ToolsButton, type Destination, type Mode } from './Modes'
 import type { Arranging, OrganizerMode } from './Organizer'
 import { changesIn, SaveList, type Change, type Drafts, type Step, type StepTool } from './Changes'
 import { AllTools, PanelHead, ToolsPanel, type Tool, type ToolGroup } from './ToolsPanel'
+import { past, type Past } from './past'
 import { ViewBar } from './ViewBar'
 import { ReaderMode } from './ReaderMode'
 import { CompareFiles, type Others } from './CompareFiles'
@@ -422,7 +423,8 @@ export function Editor({
   const [back, setBack] = useState<number[]>([])
   const [offset, setOffset] = useState(0)
   const [all, setAll] = useState(false)
-  const [history, setHistory] = useState([empty])
+  const [plan, setPlan] = useState(empty)
+  const [history, setHistory] = useState<Past<Rotation>[]>([])
   const [saved, setSaved] = useState(empty)
   const [tool, setTool] = useState<StepTool>()
   const [ocrRunning, setRunning] = useState(false)
@@ -436,6 +438,8 @@ export function Editor({
   /** The last file that a saved copy was made of. */
   const [savedTop, setSavedTop] = useState(doc.id)
   const [printable, setPrintable] = useState<number>()
+  /** The one saved copy that is still open for printing. */
+  const printCopy = useRef<number>(undefined)
   const [saving, setSaving] = useState(false)
   const saveSpot = useRef<HTMLDivElement>(null)
   const working = baked ?? steps.at(-1) ?? { id: doc.id, bytes: doc.bytes, depth: 0 }
@@ -473,7 +477,11 @@ export function Editor({
     setOutput(undefined)
     setCompare(false)
   }
-  const plan = history[history.length - 1]
+  const turnTo = (next: Rotation) => {
+    const before = past(plan)
+    setHistory((h) => [...h.slice(-49), before])
+    setPlan(next)
+  }
   const stage = useRef<HTMLDivElement>(null)
   const box = useStage(stage)
   const strip = useBox()
@@ -530,7 +538,8 @@ export function Editor({
   const giveBack = (drafts: Drafts) => {
     review.restore(drafts.review)
     marks.restore(drafts.marks)
-    setPrintable(undefined)
+    // A later save, or the page organizer, closes the copy from before.
+    setPrintable(drafts.printable === printCopy.current ? drafts.printable : undefined)
   }
   const bake = async (): Promise<Step | undefined> => {
     if (baked || !drafted) return baked
@@ -539,12 +548,21 @@ export function Editor({
       id: file.id,
       bytes: file.bytes,
       depth: working.depth + 1,
-      drafts: { review: review.state(), marks: marks.state() },
+      drafts: { review: review.state(), marks: marks.state(), printable },
     }
     giveBack({})
     setBaked(step)
     return step
   }
+  /** Comments that no black box takes away. */
+  const elsewhere = useMemo(() => {
+    if (tool !== 'redact' || redaction.all) return []
+    const boxed = new Set(redaction.items.map((v) => v.page))
+    return review.rows.filter((r) => !boxed.has(r.page))
+  }, [tool, redaction.all, redaction.items, review.rows])
+  useEffect(() => {
+    if (tool === 'redact') review.load()
+  }, [tool])
   /** The tool that is open, as the step it becomes once people move on. */
   const pending: Step | undefined =
     output && tool
@@ -553,19 +571,24 @@ export function Editor({
           bytes: output.bytes,
           depth: working.depth + 1,
           tool,
-          drafts: { ...baked?.drafts, turns: plan === empty ? undefined : { history, saved } },
+          silenced: elsewhere.length > 0 && !redaction.comments,
+          drafts: {
+            ...baked?.drafts,
+            turns: plan === empty ? undefined : { plan, history, saved },
+          },
         }
       : baked
   const taken = pending ? [...steps, pending] : steps
   const rows: Change[] = fields
     ? []
     : [
-        ...taken.flatMap(({ drafts, tool }, at) =>
+        ...taken.flatMap(({ drafts, tool, silenced }, at) =>
           changesIn(at, {
             comments: drafts.review?.items.length ?? 0,
             marks: drafts.marks ? markCount(drafts.marks) : 0,
             turned: !!drafts.turns,
             tool,
+            silenced,
           }),
         ),
         ...changesIn(taken.length, {
@@ -603,7 +626,8 @@ export function Editor({
     flushSync(() => {
       if (output && pending) {
         setSteps(taken)
-        setHistory([empty])
+        setPlan(empty)
+        setHistory([])
         setSaved(empty)
       } else if (baked) giveBack(baked.drafts)
       forgetTool()
@@ -617,7 +641,7 @@ export function Editor({
     if (!step) {
       if (part === 'comments') review.clear()
       else if (part === 'marks') marks.removeAll()
-      else setHistory((h) => [...h.slice(-49), empty])
+      else turnTo(empty)
       return
     }
     const lost = rows.filter((r) => r.at > at || (r.at === at && r.part === 'tool' && r !== change))
@@ -640,7 +664,8 @@ export function Editor({
     flushSync(() => {
       setSteps(steps.slice(0, at))
       forgetTool()
-      setHistory(turns?.history ?? [empty])
+      setPlan(turns?.plan ?? empty)
+      setHistory(turns?.history ?? [])
       setSaved(turns?.saved ?? empty)
       giveBack(step.drafts)
     })
@@ -682,6 +707,7 @@ export function Editor({
         plan,
         redaction.payload(),
         redaction.all,
+        redaction.comments,
         setBusy,
       )
       setOutput(result)
@@ -691,20 +717,35 @@ export function Editor({
 
   const printId = fields ? draft.printId : drafted ? printable : undefined
   const hasChanges = draft.values.size > 0
+  // Black boxes hide nothing yet, and paper can't be taken back.
   const canPrint =
     !!client.print &&
+    !covering &&
     ((!fields && !doc.permissions && (!drafted || (!dirty && printId !== undefined))) ||
       !!doc.permissions?.print ||
       (!!fields && !draft.dirty && (!hasChanges || draft.printId !== undefined)))
   const whyNotPrint = canPrint
     ? undefined
-    : draft.dirty
-      ? 'Save a fillable copy to print your changes'
-      : drafted && dirty
-        ? 'Save a copy to print your changes'
-        : doc.permissions && !doc.permissions.print
-          ? 'This document does not allow printing'
-          : 'Reopen the saved copy to print'
+    : covering
+      ? 'Choose Redact first. Until then, the black boxes hide nothing on paper.'
+      : draft.dirty
+        ? 'Save a fillable copy to print your changes'
+        : drafted && dirty
+          ? 'Save a copy to print your changes'
+          : doc.permissions && !doc.permissions.print
+            ? 'This document does not allow printing'
+            : 'Reopen the saved copy to print'
+  const print = () => {
+    if (ocrRunning) return
+    if (!canPrint) {
+      if (client.print) notify(whyNotPrint!)
+      return
+    }
+    // What comes out is the result of the tool, so show that and not the pages
+    // from before.
+    setCompare(false)
+    setPrinting(true)
+  }
   const savedReader = useMemo(
     () => (printId !== undefined ? new Reader(client, { id: printId, bytes: 0 }) : undefined),
     [client, printId],
@@ -847,16 +888,21 @@ export function Editor({
         : marks.active || draft.active
           ? 'fill'
           : 'read'
-  /** Leave the current mode, once people agree to let go of what they made. */
-  const settle = async () => {
-    if (ocrRunning || (tool && !(await closeTool()))) return false
+  /** Whether the tool that is open could go, or there was none. */
+  const freed = async () => !ocrRunning && (!tool || (await closeTool()))
+  /** Leave the current mode. The list of tools can stay beside the page. */
+  const leaveMode = (inTools = false) => {
     if (marks.active) marks.close()
     if (review.active) review.done()
     if (draft.active) draft.stop()
-    setBrowsing(false)
+    if (!inTools) setBrowsing(false)
     setListing(false)
     setRotating(false)
     setMenu(false)
+  }
+  const settle = async () => {
+    if (!(await freed())) return false
+    leaveMode()
     return true
   }
   const locked = hasSignature
@@ -894,6 +940,8 @@ export function Editor({
     if (next === 'fill' && fields) draft.start()
     else if (next === 'fill') marks.start()
     if (next !== 'pages') return
+    // The organizer closes files that were added, and with them the saved copy.
+    printCopy.current = undefined
     const from: Arranging = { plan, dirty, page, start, version: working.id }
     if (!drafted) {
       organize!(from)
@@ -914,13 +962,8 @@ export function Editor({
   fresh.current = { begin, openTool, takeBack }
   /** List the tools beside the page, leaving whatever was open there. */
   const showTools = async (type = false) => {
-    if (ocrRunning || (tool && !(await closeTool()))) return
-    if (review.active) review.done()
-    if (marks.active) marks.close()
-    if (draft.active) draft.stop()
-    setMenu(false)
-    setListing(false)
-    setRotating(false)
+    if (!(await freed())) return
+    leaveMode(true)
     setBrowsing(true)
     if (type) seek((n) => n + 1)
   }
@@ -972,11 +1015,14 @@ export function Editor({
   }, [request])
   /** Run something from the list of tools. A dialog leaves the list open. */
   const use = async (action: () => void, dialog = false) => {
-    if (tool && !(await closeTool())) return
-    if (!dialog) setBrowsing(false)
-    setListing(false)
+    if (!(await freed())) return
+    // Together with the action, so that nothing opens on the left in between.
+    leaveMode(dialog)
     action()
   }
+
+  // The file can have changed while the last tool closed.
+  const start = (next: StepTool) => void use(() => fresh.current.openTool(next))
 
   useEffect(() => {
     const el = strip.ref.current
@@ -995,11 +1041,14 @@ export function Editor({
       changes[page] = (angle(plan, page) + delta) % 4
       if (changes[page] === base) delete changes[page]
     }
-    const next = base || Object.keys(changes).length ? { all: base, overrides: changes } : empty
-    setHistory((h) => [...h.slice(-49), next])
+    turnTo(base || Object.keys(changes).length ? { all: base, overrides: changes } : empty)
   }
-  const undo = () =>
-    !ocrRunning && !output && setHistory((h) => (h.length > 1 ? h.slice(0, -1) : h))
+  const undo = () => {
+    const last = history.at(-1)
+    if (ocrRunning || output || !last) return
+    setPlan(last.was)
+    setHistory(history.slice(0, -1))
+  }
   /** Take back the last thing people did, whatever it was. */
   const undoLast = () => {
     if (tool) {
@@ -1009,27 +1058,22 @@ export function Editor({
     }
     if (review.active) return review.undo()
     if (rotating) return undo()
-    const drafts = {
-      comments: review.canUndo ? review.undo : undefined,
-      marks: marks.canUndo ? marks.undo : undefined,
-      turns: history.length > 1 ? undo : undefined,
-    }
-    const last = touched.current && drafts[touched.current]
-    const next = last ?? drafts.comments ?? drafts.marks ?? drafts.turns
+    const [last] = [
+      { at: review.changedAt, undo: review.undo },
+      { at: marks.changedAt, undo: marks.undo },
+      { at: history.at(-1)?.at, undo },
+    ].sort((a, b) => (b.at ?? 0) - (a.at ?? 0))
     const step = rows.findLast((r) => r.part === 'tool')
-    if (next) next()
+    if (last.at) last.undo()
     else if (step) void takeBack(step)
   }
-  const touched = useRef<'comments' | 'marks' | 'turns'>(undefined)
-  useEffect(() => void (touched.current = 'comments'), [review.items])
-  useEffect(() => void (touched.current = 'marks'), [marks.items])
-  useEffect(() => void (touched.current = 'turns'), [plan])
   const noteSaved = (id?: number) => {
     review.markSaved()
     marks.markSaved()
     setSaved(plan)
     setSavedTop(top)
     setPrintable(id)
+    if (id !== undefined) printCopy.current = id
   }
   const saveCurrent = () =>
     fields
@@ -1044,6 +1088,13 @@ export function Editor({
   const exportCopy = () => {
     if (fields || (!doc.readOnly && (!tool || output))) void saveCurrent()
   }
+
+  // Undoing the last change takes the list away, so the keyboard goes on.
+  useLayoutEffect(() => {
+    if (!saving || rows.length) return
+    setSaving(false)
+    saveSpot.current?.querySelector('button')?.focus()
+  }, [saving, !rows.length])
 
   const clicked = useRef<Element>(undefined)
   useEffect(() => {
@@ -1204,7 +1255,7 @@ export function Editor({
         }
         if (letter === 'p') {
           e.preventDefault()
-          if (canPrint && !ocrRunning) setPrinting(true)
+          print()
           return
         }
       }
@@ -1328,7 +1379,7 @@ export function Editor({
           icon: Printer,
           key: mod + ' P',
           why: whyNotPrint,
-          run: () => setPrinting(true),
+          run: print,
         },
       ],
     },
@@ -1359,7 +1410,7 @@ export function Editor({
           also: 'cut edges white space',
           icon: Crop,
           why: doc.readOnly ? locked : undefined,
-          run: () => void use(() => openTool('crop')),
+          run: () => start('crop'),
         },
         client.sizes && {
           id: 'number',
@@ -1368,7 +1419,7 @@ export function Editor({
           also: 'pagination footer header count',
           icon: Hash,
           why: doc.readOnly ? locked : undefined,
-          run: () => void use(() => openTool('number')),
+          run: () => start('number'),
         },
         organize && {
           id: 'extract',
@@ -1398,7 +1449,7 @@ export function Editor({
           also: 'reduce size optimize',
           icon: Minimize2,
           why: doc.readOnly ? locked : undefined,
-          run: () => void use(() => openTool('compress')),
+          run: () => start('compress'),
         },
         client.sizes && {
           id: 'resize',
@@ -1407,7 +1458,7 @@ export function Editor({
           also: 'a4 letter scale',
           icon: Scaling,
           why: doc.readOnly ? locked : undefined,
-          run: () => void use(() => openTool('resize')),
+          run: () => start('resize'),
         },
         client.ocr && {
           id: 'ocr',
@@ -1416,7 +1467,7 @@ export function Editor({
           also: 'text recognition recognize',
           icon: ScanText,
           why: doc.readOnly ? locked : undefined,
-          run: () => void use(() => openTool('ocr')),
+          run: () => start('ocr'),
         },
         organize && {
           id: 'images',
@@ -1451,7 +1502,7 @@ export function Editor({
           also: 'black out hide censor delete private anonymize',
           icon: EyeOff,
           why: editable ? undefined : (locked ?? 'Save this as a PDF first.'),
-          run: () => void use(() => openTool('redact')),
+          run: () => start('redact'),
         },
         client.passwords &&
           !doc.permissions && {
@@ -1544,13 +1595,13 @@ export function Editor({
                 <Search />
               </button>
             )}
-            {(canPrint || ((fields || drafted) && client.print)) && (
+            {(canPrint || ((fields || drafted || covering) && client.print)) && (
               <button
                 className="icon"
                 title={whyNotPrint ?? hint('Print', mod + ' P')}
                 aria-label="Print"
                 disabled={ocrRunning || !canPrint}
-                onClick={() => setPrinting(true)}
+                onClick={print}
               >
                 <Printer />
               </button>
@@ -1668,7 +1719,7 @@ export function Editor({
             !doc.readOnly && client.ocr
               ? () => {
                   setReading(undefined)
-                  void use(() => openTool('ocr'))
+                  start('ocr')
                 }
               : undefined
           }
@@ -1824,7 +1875,7 @@ export function Editor({
                   !doc.readOnly && client.ocr && !tool
                     ? () => {
                         closeFind()
-                        void use(() => openTool('ocr'))
+                        start('ocr')
                       }
                     : undefined
                 }
@@ -1862,9 +1913,9 @@ export function Editor({
                       night={shade === 'night'}
                       over={
                         showing ? undefined : tool === 'redact' ? (
-                          <RedactLayer draft={redaction} n={n} turns={turns(n)} />
+                          <RedactLayer draft={redaction} n={n} turns={turns(n)} fixed={!!output} />
                         ) : tool === 'crop' ? (
-                          <CropLayer draft={crop} n={n} turns={turns(n)} />
+                          <CropLayer draft={crop} n={n} turns={turns(n)} fixed={!!output} />
                         ) : undefined
                       }
                       front={
@@ -1950,14 +2001,16 @@ export function Editor({
         <RotatePanel
           {...{ all, setAll, rotate, undo }}
           single={doc.pages === 1}
-          canUndo={history.length > 1}
-          reset={plan === empty ? undefined : () => setHistory((h) => [...h.slice(-49), empty])}
+          canUndo={history.length > 0}
+          reset={plan === empty ? undefined : () => turnTo(empty)}
           close={() => setRotating(false)}
         />
       )
     return tool === 'redact' ? (
       <RedactPanel
         {...{ reader, page, pages: doc.pages, go, output }}
+        others={elsewhere}
+        remarks={review.rows}
         draft={redaction}
         apply={redact}
         saved={!!output && savedTop === output.id}
@@ -1972,11 +2025,7 @@ export function Editor({
         draft={crop}
         size={known.sizes.get(page)}
         turns={turns(page)}
-        redact={
-          client.redact && editable
-            ? () => void closeTool().then((done) => done && openTool('redact'))
-            : undefined
-        }
+        redact={client.redact && editable ? () => start('redact') : undefined}
         saved={!!output && savedTop === output.id}
         save={exportCopy}
         next={() => void showTools(true)}
