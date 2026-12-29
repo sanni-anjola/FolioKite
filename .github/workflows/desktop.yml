@@ -113,13 +113,22 @@ jobs:
         timeout-minutes: 10
         # xvfb-run hangs as a container's first process, so --init takes that role.
         run: |
-          docker run --rm --init -v "$PWD/output/desktop/M5/linux-x64:/pkg:ro" ubuntu:24.04 bash -euc '
+          docker run --rm --init -v "$PWD/output/desktop/M5/linux-x64:/pkg:ro" \
+            -v "$PWD/apps/desktop/public:/sample:ro" ubuntu:24.04 bash -euc '
             export DEBIAN_FRONTEND=noninteractive
             apt-get update -q
             apt-get install -yq --no-install-recommends /pkg/*.deb
             test -s /usr/lib/FolioKite/THIRD-PARTY-NOTICES.txt
             apt-get install -yq --no-install-recommends xvfb xauth
-            timeout 120 xvfb-run -a foliokite --check-install'
+            timeout 120 xvfb-run -a foliokite --check-install && exit
+            # The report only says what failed. Show why the signing engine did.
+            set +e
+            engine=$(find /usr/lib/FolioKite -name signatures -type f)
+            echo "Libraries that this system does not have:"
+            find "$(dirname "$engine")" -type f -name "*.so*" -exec ldd {} + 2>&1 | grep "not found" | sort -u
+            "$engine" check < /dev/null
+            "$engine" verify /sample/alpine.pdf < /dev/null
+            exit 1'
       - name: Install the package and check its engines
         if: runner.os == 'Windows'
         shell: pwsh
