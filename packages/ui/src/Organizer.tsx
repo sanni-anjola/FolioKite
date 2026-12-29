@@ -25,13 +25,25 @@ import { sequence, describe, ranges, relocate, repairNote } from './pages'
 import './organizer.css'
 
 export type OrganizerMode = 'all' | 'extract' | 'split' | 'images'
+/** Where the page organizer starts from. */
+export type Arranging = {
+  plan: Rotation
+  dirty: boolean
+  page: number
+  start?: OrganizerMode
+  /** The version of the file with every change so far. */
+  version?: number
+  /** Make comments and marks editable again on the way back. */
+  resume?: () => Promise<void>
+}
 interface Props {
   doc: DocumentInfo
   client: Client
-  initial: { plan: Rotation; dirty: boolean; page: number; start?: OrganizerMode }
+  initial: Arranging
   blocked: boolean
   utilities: ReactNode
-  back: (next?: Destination) => void
+  /** Tells whether pages changed here that no file has yet. */
+  back: (next: Destination | undefined, changed: boolean) => void
   home: () => void
   close: () => void
   alone: boolean
@@ -98,7 +110,7 @@ export function Organizer({
   initial,
   blocked,
   utilities,
-  back,
+  back: leave,
   home,
   close,
   alone,
@@ -109,9 +121,12 @@ export function Organizer({
   addDrop,
 }: Props) {
   const tools = client.organizer!
-  const [files, setFiles] = useState(() => [doc, ...(doc.extra ?? [])])
+  const [files, setFiles] = useState(() => [
+    { ...doc, id: initial.version ?? doc.id },
+    ...(doc.extra ?? []),
+  ])
   const fileMap = useMemo(() => new Map(files.map((f) => [f.id, f])), [files])
-  const start = useMemo(() => sequence([doc, ...(doc.extra ?? [])], initial.plan), [doc, initial])
+  const [start] = useState(() => sequence(files, initial.plan))
   const [pages, setPages] = useState(start)
   const [saved, setSaved] = useState<PageRef[] | undefined>(initial.dirty ? undefined : start)
   const [history, setHistory] = useState<Snapshot[]>([])
@@ -157,6 +172,8 @@ export function Organizer({
   useEffect(() => {
     onDirty(saved !== pages || layout !== savedLayout)
   }, [pages, saved, layout, savedLayout, onDirty])
+  const back = (next?: Destination) =>
+    leave(next, (pages !== start && pages !== saved) || layout !== savedLayout)
   const choose = (indexes: number[]) => {
     setSelection(indexes)
     setRange(describe(indexes))

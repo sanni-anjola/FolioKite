@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import type { Output, Task } from '@foliokite/client'
+import { doneText } from './Changes'
 import { ToolPanel, useSpan } from './ToolPanel'
 
 export type Numbers = Extract<Task, { kind: 'number' }>
@@ -69,6 +70,7 @@ export function NumberPanel({
   output?: Output
   saved: boolean
   save: () => void
+  next: () => void
   reset: () => void
   close: () => void
 }) {
@@ -86,6 +88,7 @@ export function NumberPanel({
   return (
     <ToolPanel
       title="Page numbers"
+      done={doneText('number')}
       {...panel}
       result={<p>Go through the pages and check that no number covers other content.</p>}
     >

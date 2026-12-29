@@ -1,12 +1,12 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
-import type { Client, DocumentInfo, Place, Rotation } from '@foliokite/client'
+import type { Client, DocumentInfo, Place } from '@foliokite/client'
 import { size } from './App'
 import type { Others } from './CompareFiles'
 import { confirmDiscard } from './confirm'
 import { Editor } from './Editor'
 import type { Paper } from './layout'
 import type { Destination } from './Modes'
-import { Organizer, type OrganizerMode } from './Organizer'
+import { Organizer, type Arranging } from './Organizer'
 
 /** What the app may ask of an open file from outside. */
 export type Handle = {
@@ -24,7 +24,6 @@ export function OpenFile({
   client,
   doc,
   place,
-  dirty,
   active,
   alone,
   busy,
@@ -36,8 +35,6 @@ export function OpenFile({
   client: Client
   doc: DocumentInfo
   place?: Place
-  /** The latest answer, also before React has drawn it. */
-  dirty: () => boolean
   active: boolean
   /** Whether this is the only open file, so that it carries its own controls. */
   alone: boolean
@@ -57,9 +54,9 @@ export function OpenFile({
   setPaper: (paper: Paper) => void
 }) {
   const { job, setBusy, notify, utilities, home } = shared
-  const [organizer, setOrganizer] = useState<
-    { plan: Rotation; dirty: boolean; page: number; start?: OrganizerMode } | undefined
-  >(doc.organize ? { plan: { all: 0, overrides: {} }, dirty: false, page: 1 } : undefined)
+  const [organizer, setOrganizer] = useState<Arranging | undefined>(
+    doc.organize ? { plan: { all: 0, overrides: {} }, dirty: false, page: 1 } : undefined,
+  )
   const [request, setRequest] = useState<Destination>()
   const save = useRef<(() => Promise<boolean>) | null>(null)
   const drop = useRef<(() => void) | null>(null)
@@ -78,11 +75,7 @@ export function OpenFile({
           <Editor
             {...{ client, doc, place, close, alone, ...shared }}
             active={active && !organizer}
-            organize={
-              client.organizer
-                ? (plan, dirty, page, start) => setOrganizer({ plan, dirty, page, start })
-                : undefined
-            }
+            organize={client.organizer ? setOrganizer : undefined}
             saveDraft={save}
             leave={leave}
             request={request}
@@ -94,16 +87,18 @@ export function OpenFile({
               await job('Choose a destination', async () => {
                 const write = () => {
                   switch (output.kind) {
-                    case 'review':
-                      return client.saveReview!(doc.id, plan, output.review, setBusy)
-                    case 'marks':
-                      return client.saveMarks!(doc.id, plan, output.marks, setBusy)
                     case 'form':
                       return client.saveForm!(doc.id, output.changes, setBusy)
                     case 'protected':
-                      return client.passwords!.protect(doc.id, plan, output.password, setBusy)
+                      return client.passwords!.protect(
+                        doc.id,
+                        plan,
+                        output.changes,
+                        output.password,
+                        setBusy,
+                      )
                     case 'copy':
-                      return client.save(doc.id, plan, setBusy, output.resultId)
+                      return client.save(doc.id, plan, output.changes, setBusy, output.resultId)
                   }
                 }
                 const result = await write()
@@ -130,13 +125,14 @@ export function OpenFile({
           initial={organizer}
           blocked={!active || busy}
           close={close}
-          back={async (next) => {
+          back={async (next, changed) => {
             if (doc.organize) {
               close()
               return
             }
-            if (dirty() && !(await confirmDiscard('Discard unsaved changes?'))) return
+            if (changed && !(await confirmDiscard('Discard the changes to your pages?'))) return
             client.organizer!.release(doc.id)
+            await organizer.resume?.()
             setOrganizer(undefined)
             onDirty(organizer.dirty)
             setRequest(next)

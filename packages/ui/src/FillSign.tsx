@@ -60,6 +60,11 @@ function textArt(text: string, height = 18): Stamp {
   }
 }
 const original: Entry[] = []
+/** Everything about the drafts that undoing a later step has to bring back. */
+export type MarkState = { items: Entry[]; saved: Entry[]; history: Entry[][] }
+const nothing: MarkState = { items: original, saved: original, history: [] }
+export const markCount = (state: MarkState) => state.items.filter((v) => !blank(v)).length
+
 export function useMarks(go: (page: number) => void) {
   const [active, enable] = useState(false)
   const [tool, setTool] = useState<Tool>()
@@ -68,7 +73,6 @@ export function useMarks(go: (page: number) => void) {
   const [items, setItems] = useState(original)
   const [history, remember] = useState<Entry[][]>([])
   const [saved, setSaved] = useState(original)
-  const [printId, setPrint] = useState<number>()
   const [selected, select] = useState<number>()
   const [editing, edit] = useState<number>()
   const [error, warn] = useState('')
@@ -238,7 +242,6 @@ export function useMarks(go: (page: number) => void) {
     editing,
     error,
     canUndo: !!history.length,
-    printId,
     dirty: items !== saved && !!(items.length || saved.length),
     has: items.some((v) => !blank(v)),
     start() {
@@ -252,13 +255,17 @@ export function useMarks(go: (page: number) => void) {
       setStamp(current.mark)
     },
     close,
-    /** Go back to the original, for example after its marks went into a copy. */
-    reset() {
-      close()
-      replace(original)
-      setSaved(original)
-      remember([])
-      setPrint(undefined)
+    state: (): MarkState => ({ items, saved, history }),
+    restore(state: MarkState = nothing) {
+      clear()
+      replace(state.items)
+      setSaved(state.saved)
+      remember(state.history)
+    },
+    /** Take all of them back. Undo brings them back again. */
+    removeAll() {
+      clear()
+      commit(original)
     },
     choose,
     ready,
@@ -280,9 +287,8 @@ export function useMarks(go: (page: number) => void) {
       setStamp(undefined)
       select(id)
     },
-    markSaved(id?: number) {
+    markSaved() {
       setSaved(latest.current)
-      setPrint(id)
       clear()
     },
     payload() {

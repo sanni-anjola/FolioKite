@@ -75,6 +75,7 @@ async function open(page: Page, pause = false) {
               host.saved = args.resultId
               return { name: 'Records-searchable.pdf', bytes: 1054118374 }
             case 'set_dirty':
+            case 'keep_result':
             case 'discard_result':
               return
             default:
@@ -108,16 +109,16 @@ test('OCR sorts and deduplicates ranges, skips text, renders only fallback pages
   expect(feeds[1][0]).toBe(137)
   await button(page, 'Archive').click()
   await expect(page.locator('.ocrMark')).toBeVisible()
-  await button(page, 'Original').click()
+  await button(page, 'Before').click()
   await expect(page.locator('.ocrMark')).toHaveCount(0)
-  await button(page, 'Result').click()
+  await button(page, 'After').click()
   await button(page, 'Next page').click()
   await expect(panel.getByText(/Existing text preserved/)).toBeVisible()
   await expect(panel.getByText('1 page hard to read.')).toBeVisible()
   await expect(panel.getByText('2 pages with less certain words, marked in gold.')).toBeVisible()
   await button(page, 'Next page to check').click()
   await expect(page.getByLabel('Page number')).toHaveValue('3')
-  await button(page, 'Save searchable copy').click()
+  await panel.getByRole('button', { name: 'Save a copy' }).click()
   await expect(page.getByText(/Saved Records-searchable/)).toBeVisible()
   expect(await page.evaluate(() => (window as any).saved)).toBe(5)
 })
@@ -147,7 +148,7 @@ test('OCR permits navigation while running and releases the job on cancel', asyn
   await page.locator('.ocrPanel').getByText('This page').click()
   await button(page, 'Run OCR').click()
   await expect(page.getByText('Already searchable')).toBeVisible()
-  await expect(button(page, 'Save searchable copy')).toHaveCount(0)
+  await expect(button(page, 'Next tool')).toHaveCount(0)
 })
 test('OCR review visits the least certain pages first and always reaches marked words', async ({
   page,

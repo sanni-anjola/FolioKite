@@ -311,7 +311,6 @@ impl Job {
             WRITE_ERROR,
         )?;
         doc.validate(&path, cancel)?;
-        let mut pdf = Document::open(doc.engine.clone(), path, cancel)?;
         doc.unchanged()?;
         check(cancel)?;
         // Remove the disposable raster and layer assembly files before review.
@@ -324,10 +323,10 @@ impl Job {
                 fs::remove_file(file).map_err(|_| WRITE_ERROR)?;
             }
         }
-        pdf._workspace = Some(self.scratch);
+        let pdf = doc.version(path, self.scratch, cancel)?;
         Ok((
             Some(Prepared {
-                pdf,
+                pdf: pdf.into(),
                 profile: None,
                 limit: None,
             }),

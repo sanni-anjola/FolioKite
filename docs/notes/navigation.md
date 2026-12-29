@@ -5,7 +5,7 @@
 The left side shows where people are, the middle is the document, and the right side holds what they are doing. `beside` in `Editor.tsx` decides what stands on the right. It is one thing at a time, in this order: an open tool, the list of tools, the comments on their own, page rotation, Comment, Fill & Sign, the fields of a form.
 
 - The document stays in use while the list of tools is open.
-- Every panel starts with `PanelHead`: an arrow back to all tools and a button to close. Going back asks first when a result or black boxes would be lost.
+- Every panel starts with `PanelHead`: an arrow back to all tools and a button to close. Going back keeps the result of a tool for the next copy, and asks first only when black boxes would be lost.
 - In a window narrower than 1,100 pixels the left panel closes when something opens on the right, and comes back afterwards. A left panel that people open themselves stays.
 - **Show comments** lists the comments without Comment mode, so that selecting text to copy it does not mark it.
 

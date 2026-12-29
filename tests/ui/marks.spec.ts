@@ -1,6 +1,6 @@
 import { test, expect, type Page } from '@playwright/test'
 import { readFileSync } from 'node:fs'
-import { look } from './controls'
+import { look, saveChanges } from './controls'
 
 const button = (page: Page, name: string) => page.getByRole('button', { name, exact: true })
 async function start(page: Page, large = false) {
@@ -35,8 +35,8 @@ async function start(page: Page, large = false) {
             host.pages.push([args.id, args.number])
             return bytes.slice().buffer
           }
-          if (cmd === 'save_marks') {
-            host.saves.push(args.marks)
+          if (cmd === 'save_copy') {
+            host.saves.push(args.changes.marks)
             if (host.saves.length === 1) return null
             return { name: 'Registration-filled.pdf', bytes: 1000, printId: 42 }
           }
@@ -119,10 +119,10 @@ test('type on a scan, draw and move a signature, save and print the correct copy
   if (process.env.M9_SHOTS) await page.screenshot({ path: 'tmp/m9/filled.png' })
   await button(page, 'Read').click()
   await expect(button(page, 'Print')).toBeDisabled()
-  await button(page, 'Save filled copy').click()
-  await expect(page.getByText(/4 marks · Unsaved/)).toBeVisible()
-  await button(page, 'Save filled copy').click()
-  await expect(page.getByText(/4 marks · Copy saved/)).toBeVisible()
+  await saveChanges(page, 1)
+  await expect(page.getByText('Unsaved', { exact: true })).toBeVisible()
+  await saveChanges(page, 1)
+  await expect(page.getByText('Copy saved', { exact: true })).toBeVisible()
   const [a, bis] = await page.evaluate(() => (window as any).saves)
   expect(a).toEqual(bis)
   expect(a[0].text).toBe('Zoë River')
@@ -161,7 +161,7 @@ test('type initials, import an image and jump between distant pages without stor
   await place(page, 46, 394)
   await page.keyboard.press('Home')
   await expect(page.locator('.pageMark img')).toHaveCount(1)
-  await button(page, 'Save filled copy').click()
+  await saveChanges(page, 1)
   const [marks] = await page.evaluate(() => (window as any).saves)
   expect(marks.map((m: any) => m.page)).toEqual([1, 10000, 10000, 10000])
   expect(marks[0].png).toBeTruthy()
@@ -198,7 +198,7 @@ test('view rotation and zoom keep marks attached to their page and text stays ed
   await input.press('Enter')
   await page.keyboard.press('Control+z')
   await expect(mark).toHaveText('Sample')
-  await button(page, 'Save filled copy').click()
+  await saveChanges(page, 1)
   const [[entry]] = await page.evaluate(() => (window as any).saves)
   expect(entry.turns).toEqual(1)
   expect(entry.x).toBeCloseTo(204, -1)

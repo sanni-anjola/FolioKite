@@ -88,12 +88,15 @@ async function start(page: Page, file?: number[], pages = 4) {
               return Uint8Array.from(await host.extract(args.number)).buffer
             case 'redact_finish':
               if (host.refuse) throw 'FolioKite couldn’t prove that the hidden content is gone.'
-              return { id: ++id, bytes: 40000, profile: null, limit: null }
+              return { id: ++id, bytes: data.length, profile: null, limit: null }
             case 'prepare_pdf':
-              return { id: ++id, bytes: 52000, profile: null, limit: null }
-            case 'save_marks':
+              return { id: ++id, bytes: data.length, profile: null, limit: null }
+            case 'apply_changes':
+              return { id: ++id, bytes: data.length, profile: null, limit: null }
             case 'save_copy':
               return { name: 'Letters-copy.pdf', bytes: 40000 }
+            case 'keep_result':
+            case 'undo_changes':
             case 'set_dirty':
             case 'close_pdf':
             case 'discard_result':
@@ -193,7 +196,7 @@ test('marks a name everywhere, redacts it and saves the checked copy', async ({ 
     )
   }
   await expect(boxes(page)).toHaveCount(0)
-  await button(page, 'Save result').click()
+  await panel.getByRole('button', { name: 'Save a copy' }).click()
   await expect(panel).toContainText('Copy saved')
   expect(((await calls(page, 'save_copy')) as any)[0][1].resultId).toBe(2)
 })
@@ -270,7 +273,7 @@ test('redacting goes on while the window is covered', async ({ page }) => {
   await panel.getByLabel('Mark a word everywhere').press('Enter')
   await expect(panel).toContainText('Marked 1 place', { timeout: 10_000 })
   await button(page, 'Redact').evaluate((el: HTMLElement) => el.click())
-  await expect(page.getByText('Ready to save')).toBeAttached({ timeout: 10_000 })
+  await expect(page.getByText('Private details removed')).toBeAttached({ timeout: 10_000 })
   expect(await page.evaluate(() => (window as any).fed.length)).toBe(1)
 })
 
@@ -304,7 +307,7 @@ test('selected words get a box, and nothing is lost or saved by accident', async
     .getByRole('button', { name: 'Redact', exact: true })
     .click()
   await expect(page.getByText('couldn’t prove that the hidden content is gone')).toBeVisible()
-  await expect(button(page, 'Save result')).toHaveCount(0)
+  await expect(button(page, 'Next tool')).toHaveCount(0)
   await expect(boxes(page)).toHaveCount(1)
 })
 
@@ -342,7 +345,7 @@ test('crops with handles, numbers and by trimming', async ({ page }) => {
   await expect(panel.getByLabel('Bottom (mm)')).not.toHaveValue('0')
   await expect(button(page, 'Trim empty edges')).toBeVisible()
   await panel.getByRole('button', { name: 'Crop pages', exact: true }).click()
-  await expect(panel).toContainText('Ready to save')
+  await expect(panel).toContainText('Pages cropped')
   const [[, { task: all }]] = (await calls(page, 'prepare_pdf')) as any
   expect(all).toMatchObject({ kind: 'crop', from: 1, to: 4 })
   // Page 3 has a picture 200 of 560 points from the bottom, and page 2 is turned.
@@ -361,7 +364,7 @@ test('crops with handles, numbers and by trimming', async ({ page }) => {
   await expect(panel.getByRole('alert')).toHaveText('Choose pages from 1 to 4.')
   await panel.getByLabel('To page').fill('2')
   await panel.getByRole('button', { name: 'Crop pages', exact: true }).click()
-  await expect(panel).toContainText('Ready to save')
+  await expect(panel).toContainText('Pages cropped')
   const { task } = ((await calls(page, 'prepare_pdf')) as any)[1][1]
   expect(task).toMatchObject({ kind: 'crop', from: 1, to: 2 })
   // The text starts at 60 of 420 points, less a little air.
@@ -390,7 +393,7 @@ test('page numbers show on the page before they are added', async ({ page }) => 
   if (process.env.TOOL_FILES)
     await page.screenshot({ path: process.env.TOOL_FILES + '/numbers.png' })
   await panel.getByRole('button', { name: 'Add page numbers' }).click()
-  await expect(panel).toContainText('Ready to save')
+  await expect(panel).toContainText('Page numbers added')
   const [[, { task }]] = (await calls(page, 'prepare_pdf')) as any
   expect(task).toEqual({
     kind: 'number',
@@ -431,8 +434,9 @@ test('a stamp is chosen, placed and saved', async ({ page }) => {
   await page.locator('[data-page="1"] .markLayer').click({ position: { x: 200, y: 330 } })
   await expect(page.getByRole('group', { name: 'Stamp APPROVED' })).toHaveCount(2)
   await page.keyboard.press('ControlOrMeta+s')
-  await expect.poll(() => calls(page, 'save_marks')).toHaveLength(1)
-  const [[, { marks }]] = (await calls(page, 'save_marks')) as any
+  await expect.poll(() => calls(page, 'save_copy')).toHaveLength(1)
+  const [[, { changes }]] = (await calls(page, 'save_copy')) as any
+  const { marks } = changes
   expect(marks[0]).toMatchObject({ kind: 'stamp', text: 'APPROVED', color: [20, 120, 80], page: 1 })
   expect(marks[0].note).toContain(String(new Date().getFullYear()))
 })
@@ -497,7 +501,7 @@ for (const how of ['saved', 'view'] as const)
     await expect(crop.getByLabel('Right (mm)')).toHaveValue(/^(39|40)/)
     await expect(crop.getByLabel('Top (mm)')).toHaveValue('0')
     await crop.getByRole('button', { name: 'Crop pages', exact: true }).click()
-    await expect(crop).toContainText('Ready to save')
+    await expect(crop).toContainText('Pages cropped')
     const [[, made]] = (await calls(page, 'prepare_pdf')) as any
     expect(made.task.top).toBeCloseTo(0.2, 1.5)
     expect([made.task.left, made.task.right, made.task.bottom]).toEqual([0, 0, 0])

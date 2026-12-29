@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test'
 import { readFileSync } from 'node:fs'
-import { look, use } from './controls'
+import { look, saveChanges, use } from './controls'
 
 test('sample, rotation scope, undo, reset, navigation and save', async ({ page }) => {
   const errors: string[] = []
@@ -30,7 +30,7 @@ test('sample, rotation scope, undo, reset, navigation and save', async ({ page }
   await expect(page.locator('.percent')).toHaveText('110%')
   await look(page, 'Fit page')
   const download = page.waitForEvent('download')
-  await button('Save a copy').click()
+  await saveChanges(page, 1)
   const copy = await download
   expect(copy.suggestedFilename()).toBe('Alpine Journal-copy.pdf')
   await expect(page.getByRole('alert')).toContainText('Saved')

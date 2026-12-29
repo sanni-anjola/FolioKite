@@ -522,7 +522,6 @@ export function App({ client }: { client: Client }) {
               active={doc.id === current}
               alone={!strip}
               busy={help || checking || !!busy || !!closing || !!locked}
-              dirty={() => !!now.current.tabs.find((t) => t.doc.id === doc.id)?.dirty}
               onDirty={(value) => setDirty(doc.id, value)}
               others={{
                 files: tabs.flatMap((t) => (t.doc.id === doc.id || t.doc.organize ? [] : [t.doc])),

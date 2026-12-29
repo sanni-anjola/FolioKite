@@ -1,4 +1,5 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { flushSync } from 'react-dom'
 import {
   AudioLines,
   Bookmark,
@@ -75,7 +76,7 @@ import { Certificates } from './Certificates'
 import { PasswordDialog } from './PasswordDialog'
 import { size } from './App'
 import { FormBar, FormLayer, FormPanel, NextField, useFormDraft } from './Forms'
-import { useMarks, MarkLayer, MarkPanel } from './FillSign'
+import { markCount, useMarks, MarkLayer, MarkPanel } from './FillSign'
 import { SignatureDialog } from './SignatureDialog'
 import { StampDialog } from './StampDialog'
 import { CropLayer, CropPanel, useCrop } from './Crop'
@@ -86,19 +87,20 @@ import { useGestures } from './gestures'
 import { Kite } from './Landscape'
 import { hint, letters, mac, mod } from './keys'
 import { ModeSwitch, ToolsButton, type Destination, type Mode } from './Modes'
-import type { OrganizerMode } from './Organizer'
+import type { Arranging, OrganizerMode } from './Organizer'
+import { changesIn, SaveList, type Change, type Drafts, type Step, type StepTool } from './Changes'
 import { AllTools, PanelHead, ToolsPanel, type Tool, type ToolGroup } from './ToolsPanel'
 import { ViewBar } from './ViewBar'
 import { ReaderMode } from './ReaderMode'
 import { CompareFiles, type Others } from './CompareFiles'
 import { canSpeak } from './speech'
 import './editor.css'
-import type { Review, FormChanges, FormPage, PageMark } from '@foliokite/client'
+import type { Changes, FormChanges, FormPage } from '@foliokite/client'
 
 type Source = { client: Client; doc: DocumentInfo }
 type Props = Source & {
   utilities: ReactNode
-  organize?: (plan: Rotation, dirty: boolean, page: number, start?: OrganizerMode) => void
+  organize?: (from: Arranging) => void
   close: () => void
   home: () => void
   /** Whether people can see this file now. A hidden one draws nothing. */
@@ -115,11 +117,9 @@ type Props = Source & {
     plan: Rotation,
     markSaved: (printId?: number) => void,
     output:
-      | { kind: 'copy'; resultId?: number }
-      | { kind: 'protected'; password: string }
-      | { kind: 'form'; changes: FormChanges }
-      | { kind: 'review'; review: Review }
-      | { kind: 'marks'; marks: PageMark[] },
+      | { kind: 'copy'; changes: Changes; resultId?: number }
+      | { kind: 'protected'; changes: Changes; password: string }
+      | { kind: 'form'; changes: FormChanges },
   ) => Promise<boolean>
   job: (stage: string, action: () => Promise<void>) => Promise<void>
   setBusy: (stage: string) => void
@@ -355,7 +355,6 @@ export function Sheet({
 const empty: Rotation = { all: 0, overrides: {} }
 const angle = (p: Rotation, n: number) => p.overrides[n] ?? p.all
 const step = 160
-const oneKind = 'Save your changes first. One copy holds comments or filled-in marks, not both.'
 type Panel = 'contents' | 'thumbs' | 'bookmarks'
 export function Editor({
   client,
@@ -425,19 +424,27 @@ export function Editor({
   const [all, setAll] = useState(false)
   const [history, setHistory] = useState([empty])
   const [saved, setSaved] = useState(empty)
-  const [tool, setTool] = useState<'resize' | 'compress' | 'ocr' | 'redact' | 'crop' | 'number'>()
+  const [tool, setTool] = useState<StepTool>()
   const [ocrRunning, setRunning] = useState(false)
   const [highlight, setHighlight] = useState<Word>()
-  const [analysis, setAnalysis] = useState<Analysis>()
+  const [analysis, setAnalysis] = useState<Analysis & { id: number }>()
   const [output, setOutput] = useState<Output>()
-  const [savedId, setSavedId] = useState<number>()
+  /** What tools did so far. The next one starts from the last file. */
+  const [steps, setSteps] = useState<Step[]>([])
+  /** Comments and marks that went into the file for the tool that is open. */
+  const [baked, setBaked] = useState<Step>()
+  /** The last file that a saved copy was made of. */
+  const [savedTop, setSavedTop] = useState(doc.id)
+  const [printable, setPrintable] = useState<number>()
+  const [saving, setSaving] = useState(false)
+  const saveSpot = useRef<HTMLDivElement>(null)
+  const working = baked ?? steps.at(-1) ?? { id: doc.id, bytes: doc.bytes, depth: 0 }
+  const top = output?.id ?? working.id
   const [compare, setCompare] = useState(false)
   const showing = output && !compare
-  const shownDoc = showing ? { ...doc, id: output.id, bytes: output.bytes } : doc
-  const reader = useMemo(
-    () => new Reader(client, { ...shownDoc, reader: !showing && doc.reader }),
-    [client, shownDoc.id],
-  )
+  const { id: shownId, bytes: shownBytes } = showing ? output : working
+  const shownDoc = { ...doc, id: shownId, bytes: shownBytes }
+  const reader = useMemo(() => new Reader(client, shownDoc), [client, shownId])
   useEffect(() => () => reader.close(), [reader])
   useEffect(() => setBack([]), [reader])
   const { known, measured } = usePageSizes(reader)
@@ -465,52 +472,6 @@ export function Editor({
     if (output) client.sizes?.discard(output.id)
     setOutput(undefined)
     setCompare(false)
-  }
-  const closeTool = async () => {
-    if (output && savedId !== output.id && !(await confirmDiscard('Discard this result?')))
-      return false
-    if (covering && !(await confirmDiscard('Remove the black boxes? Nothing is redacted yet.')))
-      return false
-    resetOutput()
-    redaction.reset()
-    crop.reset()
-    showNumbers(undefined)
-    setTool(undefined)
-    return true
-  }
-  const openTool = (next: NonNullable<typeof tool>) => {
-    if (next === 'compress' && !analysis) {
-      void job('Analyzing PDF', async () => {
-        setAnalysis(await client.sizes!.analyze(doc.id))
-        setTool('compress')
-      })
-    } else setTool(next)
-  }
-  const prepare = (task: Task, smaller = false) => {
-    void job('Preparing copy', async () => {
-      const result = await client.sizes!.prepare(
-        doc.id,
-        plan,
-        task,
-        setBusy,
-        smaller ? output?.id : undefined,
-      )
-      setOutput(result)
-      setCompare(false)
-    })
-  }
-  const redact = () => {
-    void job('Reading pages', async () => {
-      const result = await client.redact!.run(
-        doc.id,
-        plan,
-        redaction.payload(),
-        redaction.all,
-        setBusy,
-      )
-      setOutput(result)
-      setCompare(false)
-    })
   }
   const plan = history[history.length - 1]
   const stage = useRef<HTMLDivElement>(null)
@@ -551,33 +512,199 @@ export function Editor({
   })
   const marks = useMarks(go)
   const marking = marks.active || marks.items.length > 0
-  const review = useReview(client, doc.id, go)
+  const review = useReview(client, doc.id, working.id, go)
   const reviewing = review.active || review.has || review.dirty
   // The engine rewrites pages for these, so they need a file it may change.
   const editable = !doc.readOnly && !doc.repaired && !doc.image
-  const canReview = !!client.saveReview && editable
-  const canMark = !!client.saveMarks && editable
-  const printId = review.has ? review.printId : marks.has ? marks.printId : draft.printId
+  const canReview = !!client.steps && editable
+  const canMark = !!client.steps && editable
+
+  // Comments and marks stay editable on top of the file. A tool can only work
+  // on what is in the file, so they go into it first and come back out when
+  // people undo the tool or leave it without a result.
+  const drafted = review.has || marks.has
+  const changes = (): Changes => ({
+    marks: marks.has ? marks.payload() : [],
+    review: review.has ? review.payload() : undefined,
+  })
+  const giveBack = (drafts: Drafts) => {
+    review.restore(drafts.review)
+    marks.restore(drafts.marks)
+    setPrintable(undefined)
+  }
+  const bake = async (): Promise<Step | undefined> => {
+    if (baked || !drafted) return baked
+    const file = await client.steps!.apply(doc.id, changes(), setBusy)
+    const step: Step = {
+      id: file.id,
+      bytes: file.bytes,
+      depth: working.depth + 1,
+      drafts: { review: review.state(), marks: marks.state() },
+    }
+    giveBack({})
+    setBaked(step)
+    return step
+  }
+  /** The tool that is open, as the step it becomes once people move on. */
+  const pending: Step | undefined =
+    output && tool
+      ? {
+          id: output.id,
+          bytes: output.bytes,
+          depth: working.depth + 1,
+          tool,
+          drafts: { ...baked?.drafts, turns: plan === empty ? undefined : { history, saved } },
+        }
+      : baked
+  const taken = pending ? [...steps, pending] : steps
+  const rows: Change[] = fields
+    ? []
+    : [
+        ...taken.flatMap(({ drafts, tool }, at) =>
+          changesIn(at, {
+            comments: drafts.review?.items.length ?? 0,
+            marks: drafts.marks ? markCount(drafts.marks) : 0,
+            turned: !!drafts.turns,
+            tool,
+          }),
+        ),
+        ...changesIn(taken.length, {
+          comments: review.items.length,
+          marks: marks.has ? marks.payload().length : 0,
+          turned: plan !== empty && !output,
+        }),
+      ]
+  const dirty =
+    draft.dirty ||
+    covering ||
+    (rows.length > 0 && (review.dirty || marks.dirty || plan !== saved || top !== savedTop))
+  const forgetTool = () => {
+    redaction.reset()
+    crop.reset()
+    showNumbers(undefined)
+    setHighlight(undefined)
+    setCompare(false)
+    setOutput(undefined)
+    setBaked(undefined)
+    setTool(undefined)
+  }
+  /** Close the tool. What it did stays and goes into the next copy. */
+  const closeTool = async () => {
+    if (covering && !(await confirmDiscard('Remove the black boxes? Nothing is redacted yet.')))
+      return false
+    try {
+      if (output) await client.steps!.keep(doc.id, output.id)
+      else if (baked) await client.steps!.back(doc.id, baked.depth - 1)
+    } catch (e) {
+      notify(e instanceof Error ? e.message : String(e))
+      return false
+    }
+    // Whatever comes next has to see the file as it is now.
+    flushSync(() => {
+      if (output && pending) {
+        setSteps(taken)
+        setHistory([empty])
+        setSaved(empty)
+      } else if (baked) giveBack(baked.drafts)
+      forgetTool()
+    })
+    return true
+  }
+  /** Take one change back. Tools build on each other, so later ones go too. */
+  const takeBack = async (change: Change) => {
+    const { part, at } = change
+    const step = taken[at]
+    if (!step) {
+      if (part === 'comments') review.clear()
+      else if (part === 'marks') marks.removeAll()
+      else setHistory((h) => [...h.slice(-49), empty])
+      return
+    }
+    const lost = rows.filter((r) => r.at > at || (r.at === at && r.part === 'tool' && r !== change))
+    if (
+      lost.length &&
+      !(await confirmDiscard(
+        'This also undoes what came after it: ' +
+          lost.map((r) => r.text.toLowerCase()).join(', ') +
+          '.',
+      ))
+    )
+      return
+    try {
+      await client.steps!.back(doc.id, taken[at - 1]?.depth ?? 0)
+    } catch (e) {
+      notify(e instanceof Error ? e.message : String(e))
+      return
+    }
+    const { turns } = step.drafts
+    flushSync(() => {
+      setSteps(steps.slice(0, at))
+      forgetTool()
+      setHistory(turns?.history ?? [empty])
+      setSaved(turns?.saved ?? empty)
+      giveBack(step.drafts)
+    })
+    if (part !== 'tool') void fresh.current.takeBack({ ...change, at })
+  }
+  const openTool = (next: StepTool) => {
+    if (next === 'compress' && analysis?.id !== working.id) {
+      void job('Analyzing PDF', async () => {
+        setAnalysis({ ...(await client.sizes!.analyze(doc.id)), id: working.id })
+        setTool('compress')
+      })
+    } else if (next === 'redact' && drafted) {
+      // Words that people typed have to be found and removed as well.
+      void job('Adding your changes', async () => {
+        await bake()
+        setTool('redact')
+      })
+    } else setTool(next)
+  }
+  const prepare = (task: Task, smaller = false) => {
+    void job('Preparing copy', async () => {
+      await bake()
+      const result = await client.sizes!.prepare(
+        doc.id,
+        plan,
+        task,
+        setBusy,
+        smaller ? output?.id : undefined,
+      )
+      setOutput(result)
+      setCompare(false)
+    })
+  }
+  const redact = () => {
+    void job('Reading pages', async () => {
+      await bake()
+      const result = await client.redact!.run(
+        doc.id,
+        plan,
+        redaction.payload(),
+        redaction.all,
+        setBusy,
+      )
+      setOutput(result)
+      setCompare(false)
+    })
+  }
+
+  const printId = fields ? draft.printId : drafted ? printable : undefined
   const hasChanges = draft.values.size > 0
   const canPrint =
     !!client.print &&
-    ((!fields &&
-      !doc.permissions &&
-      (!review.has || (!review.dirty && printId !== undefined)) &&
-      (!marks.has || (!marks.dirty && printId !== undefined))) ||
+    ((!fields && !doc.permissions && (!drafted || (!dirty && printId !== undefined))) ||
       !!doc.permissions?.print ||
       (!!fields && !draft.dirty && (!hasChanges || draft.printId !== undefined)))
   const whyNotPrint = canPrint
     ? undefined
-    : review.dirty
-      ? 'Save the reviewed copy before printing'
-      : marks.dirty
-        ? 'Save a filled copy to print your changes'
-        : draft.dirty
-          ? 'Save a fillable copy to print your changes'
-          : doc.permissions && !doc.permissions.print
-            ? 'This document does not allow printing'
-            : 'Reopen the saved copy to print'
+    : draft.dirty
+      ? 'Save a fillable copy to print your changes'
+      : drafted && dirty
+        ? 'Save a copy to print your changes'
+        : doc.permissions && !doc.permissions.print
+          ? 'This document does not allow printing'
+          : 'Reopen the saved copy to print'
   const savedReader = useMemo(
     () => (printId !== undefined ? new Reader(client, { id: printId, bytes: 0 }) : undefined),
     [client, printId],
@@ -672,13 +799,13 @@ export function Editor({
     setListing(true)
   }
   const compareWith = async () => {
-    if (!(await settle('read'))) return
+    if (!(await settle())) return
     closeFind()
     setComparing(true)
   }
   const away = !!reading || comparing
   const read = async (listen = false) => {
-    if (!(await settle('read'))) return
+    if (!(await settle())) return
     closeFind()
     setReading({ listen })
   }
@@ -710,13 +837,6 @@ export function Editor({
   }
   useEffect(() => () => quit.current(), [])
 
-  const dirty =
-    review.dirty ||
-    marks.dirty ||
-    draft.dirty ||
-    plan !== saved ||
-    (!!output && savedId !== output.id) ||
-    covering
   useEffect(() => onDirty(dirty), [dirty, onDirty])
 
   const mode: Mode =
@@ -727,29 +847,9 @@ export function Editor({
         : marks.active || draft.active
           ? 'fill'
           : 'read'
-  // One saved copy holds comments or filled-in marks, never both. Say so
-  // before letting go of either.
-  const release = async (keeping?: 'comments' | 'marks') => {
-    const comments = keeping !== 'comments' && (review.has || review.dirty)
-    const filled = keeping !== 'marks' && (marks.has || marks.dirty)
-    if (comments || filled) {
-      const what = comments ? 'comments' : 'filled-in marks'
-      const question =
-        review.dirty || marks.dirty
-          ? 'Your ' + what + ' are not saved. Discard them and continue?'
-          : 'Your ' + what + ' are in the copy you saved. Continue here without them?'
-      if (!(await confirmDiscard(question))) return false
-    }
-    if (keeping !== 'comments') review.reset()
-    if (keeping !== 'marks') marks.reset()
-    return true
-  }
   /** Leave the current mode, once people agree to let go of what they made. */
-  const settle = async (next: Mode) => {
+  const settle = async () => {
     if (ocrRunning || (tool && !(await closeTool()))) return false
-    if (next === 'comment' && !(await release('comments'))) return false
-    if (next === 'fill' && !fields && !(await release('marks'))) return false
-    if (next === 'pages' && !(await release())) return false
     if (marks.active) marks.close()
     if (review.active) review.done()
     if (draft.active) draft.stop()
@@ -776,8 +876,8 @@ export function Editor({
     pages: doc.readOnly ? locked : undefined,
   }
   const hiddenModes: Mode[] = []
-  if (!client.saveReview) hiddenModes.push('comment')
-  if (!client.saveMarks && !fields) hiddenModes.push('fill')
+  if (!client.steps) hiddenModes.push('comment')
+  if (!client.steps && !fields) hiddenModes.push('fill')
   if (!organize) hiddenModes.push('pages')
   const enter = async (next: Mode, start?: OrganizerMode) => {
     const why = blockedModes[next]
@@ -786,12 +886,32 @@ export function Editor({
       return
     }
     if (next === 'tools') return showTools()
-    if (next === mode || !(await settle(next))) return
+    if (next === mode || !(await settle())) return
+    fresh.current.begin(next, start)
+  }
+  const begin = (next: Mode, start?: OrganizerMode) => {
     if (next === 'comment') review.start()
     if (next === 'fill' && fields) draft.start()
     else if (next === 'fill') marks.start()
-    if (next === 'pages') organize!(plan, plan !== saved, page, start)
+    if (next !== 'pages') return
+    const from: Arranging = { plan, dirty, page, start, version: working.id }
+    if (!drafted) {
+      organize!(from)
+      return
+    }
+    void job('Adding your changes', async () => {
+      const step = (await bake())!
+      const resume = async () => {
+        await client.steps!.back(doc.id, step.depth - 1)
+        setBaked(undefined)
+        giveBack(step.drafts)
+      }
+      organize!({ ...from, version: step.id, resume })
+    })
   }
+  // Functions that wait for an answer go on with the state after it.
+  const fresh = useRef({ begin, openTool, takeBack })
+  fresh.current = { begin, openTool, takeBack }
   /** List the tools beside the page, leaving whatever was open there. */
   const showTools = async (type = false) => {
     if (ocrRunning || (tool && !(await closeTool()))) return
@@ -853,7 +973,6 @@ export function Editor({
   /** Run something from the list of tools. A dialog leaves the list open. */
   const use = async (action: () => void, dialog = false) => {
     if (tool && !(await closeTool())) return
-    if (!(await release())) return
     if (!dialog) setBrowsing(false)
     setListing(false)
     action()
@@ -866,7 +985,7 @@ export function Editor({
     if (top < el.scrollTop || top + step > el.scrollTop + el.clientHeight) el.scrollTop = top
   }, [page, panel, full, strip.ref])
   function rotate(delta: number) {
-    if (output || ocrRunning || doc.readOnly || marking || reviewing) return
+    if (output || ocrRunning || doc.readOnly) return
     const changes = { ...plan.overrides }
     let base = plan.all
     if (all) {
@@ -881,40 +1000,41 @@ export function Editor({
   }
   const undo = () =>
     !ocrRunning && !output && setHistory((h) => (h.length > 1 ? h.slice(0, -1) : h))
+  /** Take back the last thing people did, whatever it was. */
+  const undoLast = () => {
+    if (tool) {
+      if (output) resetOutput()
+      else if (tool === 'redact') redaction.undo()
+      return
+    }
+    if (review.active) return review.undo()
+    if (rotating) return undo()
+    const drafts = {
+      comments: review.canUndo ? review.undo : undefined,
+      marks: marks.canUndo ? marks.undo : undefined,
+      turns: history.length > 1 ? undo : undefined,
+    }
+    const last = touched.current && drafts[touched.current]
+    const next = last ?? drafts.comments ?? drafts.marks ?? drafts.turns
+    const step = rows.findLast((r) => r.part === 'tool')
+    if (next) next()
+    else if (step) void takeBack(step)
+  }
+  const touched = useRef<'comments' | 'marks' | 'turns'>(undefined)
+  useEffect(() => void (touched.current = 'comments'), [review.items])
+  useEffect(() => void (touched.current = 'marks'), [marks.items])
+  useEffect(() => void (touched.current = 'turns'), [plan])
+  const noteSaved = (id?: number) => {
+    review.markSaved()
+    marks.markSaved()
+    setSaved(plan)
+    setSavedTop(top)
+    setPrintable(id)
+  }
   const saveCurrent = () =>
-    review.has
-      ? save(
-          plan,
-          (id) => {
-            review.markSaved(id)
-            setSaved(plan)
-          },
-          { kind: 'review', review: review.payload() },
-        )
-      : marks.has
-        ? save(
-            plan,
-            (id) => {
-              marks.markSaved(id)
-              setSaved(plan)
-            },
-            { kind: 'marks', marks: marks.payload() },
-          )
-        : fields
-          ? save(empty, draft.markSaved, {
-              kind: 'form',
-              changes: Object.fromEntries(draft.values),
-            })
-          : save(
-              plan,
-              () => {
-                marks.markSaved()
-                review.markSaved()
-                setSaved(plan)
-                setSavedId(output?.id)
-              },
-              { kind: 'copy', resultId: output?.id },
-            )
+    fields
+      ? save(empty, draft.markSaved, { kind: 'form', changes: Object.fromEntries(draft.values) })
+      : save(plan, noteSaved, { kind: 'copy', changes: changes(), resultId: output?.id })
   useLayoutEffect(() => {
     saveDraft.current = (doc.readOnly && !fields) || ocrRunning || covering ? null : saveCurrent
     return () => {
@@ -995,19 +1115,18 @@ export function Editor({
     if (full || tool || rotating || ocrRunning) return false
     const mark = ({ h: 'highlight', u: 'underline', n: 'note', d: 'ink' } as const)[key]
     if (mark && !hiddenModes.includes('comment')) {
-      // A stray key must never lead to a question about losing work.
-      if (marks.has || marks.dirty) notify(oneKind)
-      else void enter('comment').then(() => canReview && review.choose(mark))
-    } else if (key === 's' && !hiddenModes.includes('fill')) {
-      if (review.has || review.dirty) notify(oneKind)
-      else void enter('fill')
-    } else if (key === 'm' && canCopy) void read()
+      void enter('comment').then(() => canReview && review.choose(mark))
+    } else if (key === 's' && !hiddenModes.includes('fill')) void enter('fill')
+    else if (key === 'm' && canCopy) void read()
     else if (key === 't') toggleTools()
     else return false
     return true
   }
   function escape() {
-    if (menu) setMenu(false)
+    if (saving) {
+      setSaving(false)
+      saveSpot.current?.querySelector('button')?.focus()
+    } else if (menu) setMenu(false)
     else if (finding) closeFind()
     else if (marks.active && (marks.tool || marks.current || marks.editing !== undefined))
       return false
@@ -1089,17 +1208,13 @@ export function Editor({
           return
         }
       }
-      if (
-        (fields || ((marking || reviewing) && letter === 's')) &&
-        command &&
-        ['s', 'z'].includes(letter)
-      ) {
+      if ((fields || (drafted && letter === 's')) && command && ['s', 'z'].includes(letter)) {
         e.preventDefault()
         if (letter === 's') exportCopy()
         else draft.undo()
         return
       }
-      if (typing) return
+      if (typing || (saving && !command)) return
       if (command) {
         if (letter === 's') {
           e.preventDefault()
@@ -1107,10 +1222,7 @@ export function Editor({
         }
         if (letter === 'z') {
           e.preventDefault()
-          if (tool === 'redact') redaction.undo()
-          else if (reviewing) review.undo()
-          else if (marking) marks.undo()
-          else undo()
+          undoLast()
         }
       } else if (!e.altKey) {
         if (e.key === 'Home' || e.key === 'End') {
@@ -1134,7 +1246,7 @@ export function Editor({
     {
       title: 'Read and mark up',
       tools: [
-        client.saveReview && {
+        client.steps && {
           id: 'comment',
           name: 'Highlight and comment',
           note: 'Highlight, underline, draw, add notes',
@@ -1145,7 +1257,7 @@ export function Editor({
           why: blockedModes.comment,
           run: () => void enter('comment'),
         },
-        (client.saveMarks || fields) && {
+        (client.steps || fields) && {
           id: 'fill',
           name: 'Fill in and sign',
           note: 'Type, tick, date and add your signature',
@@ -1199,7 +1311,7 @@ export function Editor({
           key: mod + ' F',
           run: find,
         },
-        client.saveMarks &&
+        client.steps &&
           !fields && {
             id: 'stamp',
             name: 'Stamp',
@@ -1365,24 +1477,7 @@ export function Editor({
     .map(({ title, tools }) => ({ title, tools: tools.filter((tool) => !!tool) as Tool[] }))
     .filter(({ tools }) => tools.length)
 
-  const saveName = review.has
-    ? review.flatten
-      ? 'flattened'
-      : 'reviewed'
-    : marks.has
-      ? 'filled'
-      : fields
-        ? 'fillable'
-        : ''
-  const status = marking
-    ? marks.items.length +
-      (marks.items.length === 1 ? ' mark' : ' marks') +
-      (marks.dirty ? ' · Unsaved' : marks.has ? ' · Copy saved' : '')
-    : review.dirty || (plan !== saved && !fields)
-      ? 'Unsaved'
-      : review.has
-        ? 'Copy saved'
-        : ''
+  const status = rows.length ? (dirty ? 'Unsaved' : 'Copy saved') : ''
   // Pick colors and place text on the page as it will be saved.
   const plain = marking || reviewing || draft.active || hasChanges || !!tool || !!output || rotating
   const shade = plain ? 'original' : paper
@@ -1449,7 +1544,7 @@ export function Editor({
                 <Search />
               </button>
             )}
-            {(canPrint || ((fields || marking || reviewing) && client.print)) && (
+            {(canPrint || ((fields || drafted) && client.print)) && (
               <button
                 className="icon"
                 title={whyNotPrint ?? hint('Print', mod + ' P')}
@@ -1463,17 +1558,42 @@ export function Editor({
             {utilities}
             <ToolsButton open={inTools} disabled={ocrRunning} toggle={toggleTools} />
             {(fields || !doc.readOnly) && (
-              <button
-                className={dirty ? 'primary' : 'primary quiet'}
-                disabled={!!tool && !output}
-                onClick={exportCopy}
-              >
-                {output && !saveName ? (
-                  'Save result as…'
-                ) : (
-                  <>Save {saveName ? <span className="saveKind">{saveName}</span> : 'a'} copy</>
+              <div className="saveSpot" ref={saveSpot}>
+                <button
+                  className={dirty ? 'primary' : 'primary quiet'}
+                  disabled={!!tool && !output}
+                  title={tool && !output ? 'Apply or close the tool first' : undefined}
+                  {...(rows.length > 0 && { 'aria-haspopup': 'dialog', 'aria-expanded': saving })}
+                  onClick={rows.length ? () => setSaving(!saving) : exportCopy}
+                >
+                  {fields ? (
+                    <>
+                      Save <span className="saveKind">fillable</span> copy
+                    </>
+                  ) : rows.length && dirty ? (
+                    <>
+                      Save {rows.length}
+                      <span className="saveKind">{rows.length === 1 ? ' change' : ' changes'}</span>
+                    </>
+                  ) : (
+                    'Save a copy'
+                  )}
+                </button>
+                {saving && rows.length > 0 && (
+                  <SaveList
+                    name={doc.name}
+                    changes={rows}
+                    saved={!dirty}
+                    anchor={saveSpot}
+                    undo={(change) => void takeBack(change)}
+                    save={() => {
+                      setSaving(false)
+                      exportCopy()
+                    }}
+                    close={() => setSaving(false)}
+                  />
                 )}
-              </button>
+              </div>
             )}
           </div>
         </header>
@@ -1482,15 +1602,7 @@ export function Editor({
         <Certificates
           client={client}
           doc={doc}
-          canSign={
-            !doc.readOnly &&
-            !doc.repaired &&
-            !marking &&
-            !reviewing &&
-            plan === empty &&
-            !tool &&
-            !output
-          }
+          canSign={!doc.readOnly && !doc.repaired && !rows.length && !tool}
           close={() => showCertificates(false)}
         />
       )}
@@ -1501,7 +1613,7 @@ export function Editor({
           close={() => setProtecting(false)}
           submit={(password) => {
             setProtecting(false)
-            void save(plan, () => setSaved(plan), { kind: 'protected', password })
+            void save(plan, noteSaved, { kind: 'protected', changes: changes(), password })
           }}
         />
       )}
@@ -1676,10 +1788,10 @@ export function Editor({
               ) : (
                 <div className="scope compare" role="group" aria-label="Compare">
                   <button aria-pressed={compare} onClick={() => setCompare(true)}>
-                    Original
+                    Before
                   </button>
                   <button aria-pressed={!compare} onClick={() => setCompare(false)}>
-                    Result
+                    After
                   </button>
                 </div>
               )}
@@ -1709,7 +1821,7 @@ export function Editor({
                 }}
                 close={closeFind}
                 ocr={
-                  !doc.readOnly && client.ocr && !tool && !marking && !reviewing
+                  !doc.readOnly && client.ocr && !tool
                     ? () => {
                         closeFind()
                         void use(() => openTool('ocr'))
@@ -1827,7 +1939,7 @@ export function Editor({
       return (
         <CommentPanel
           draft={review}
-          editable={canReview && !output && !marking}
+          editable={canReview && !output}
           close={() => (listing ? setListing(false) : review.done())}
         />
       )
@@ -1848,8 +1960,9 @@ export function Editor({
         {...{ reader, page, pages: doc.pages, go, output }}
         draft={redaction}
         apply={redact}
-        saved={!!output && savedId === output.id}
+        saved={!!output && savedTop === output.id}
         save={exportCopy}
+        next={() => void showTools(true)}
         reset={resetOutput}
         close={() => void closeTool()}
       />
@@ -1864,8 +1977,9 @@ export function Editor({
             ? () => void closeTool().then((done) => done && openTool('redact'))
             : undefined
         }
-        saved={!!output && savedId === output.id}
+        saved={!!output && savedTop === output.id}
         save={exportCopy}
+        next={() => void showTools(true)}
         reset={resetOutput}
         close={() => void closeTool()}
       />
@@ -1873,14 +1987,16 @@ export function Editor({
       <NumberPanel
         {...{ page, pages: doc.pages, output, prepare }}
         preview={showNumbers}
-        saved={!!output && savedId === output.id}
+        saved={!!output && savedTop === output.id}
         save={exportCopy}
+        next={() => void showTools(true)}
         reset={resetOutput}
         close={() => void closeTool()}
       />
     ) : tool === 'ocr' && client.ocr ? (
       <OcrPanel
         {...{ doc, plan, job, page, go, output }}
+        before={bake}
         tools={client.ocr}
         cancel={() => client.cancel()}
         running={ocrRunning}
@@ -1888,7 +2004,8 @@ export function Editor({
         close={() => void closeTool()}
         onResult={setOutput}
         save={exportCopy}
-        saved={!!output && savedId === output.id}
+        next={() => void showTools(true)}
+        saved={!!output && savedTop === output.id}
         highlight={(word) => {
           setCompare(false)
           setHighlight(word)
@@ -1898,14 +2015,15 @@ export function Editor({
       tool && (
         <SizePanel
           key={tool}
-          original={doc.bytes}
+          original={working.bytes}
           analysis={tool === 'compress' ? analysis : undefined}
           output={output}
           close={() => void closeTool()}
           reset={resetOutput}
           prepare={prepare}
           save={exportCopy}
-          saved={!!output && savedId === output.id}
+          next={() => void showTools(true)}
+          saved={!!output && savedTop === output.id}
         />
       )
     )

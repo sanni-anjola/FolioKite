@@ -1,5 +1,5 @@
 use foliokite_core::rotation::Rotation;
-use foliokite_engines::document::{Document, review::Review};
+use foliokite_engines::document::{Document, changes::Changes, review::Review};
 use serde_json::{Value, json};
 use std::{
     fs,
@@ -235,4 +235,33 @@ fn large_scan() {
         let data = copy.preview(n, &cancel).unwrap();
         eprintln!("preview {n} {} bytes {:?}", data.len(), start.elapsed());
     }
+}
+
+#[test]
+fn an_existing_comment_changes_next_to_new_marks() {
+    let dir = tempfile::tempdir().unwrap();
+    let cancel = AtomicBool::new(false);
+    let old = dir.path().join("old.pdf");
+    read(&sample())
+        .review_copy(&edits(), &Rotation::default(), &old, &cancel, |_| {})
+        .unwrap();
+    let changes: Changes = serde_json::from_value(json!({
+        "marks": [{"page":1,"turns":0,"kind":"cross","x":38,"y":386,"width":17,"height":17}],
+        "review": {"flatten":false,"edits":[
+            {"kind":"update","page":1,"index":1,"text":"Changed"},
+            {"kind":"note","page":1,"color":[255,190,20],"at":[250,330],"text":"New"}
+        ]},
+    }))
+    .unwrap();
+    let new = dir.path().join("new.pdf");
+    read(&old)
+        .changed_copy(&changes, &Rotation::default(), &new, &cancel, |_| {})
+        .unwrap();
+    let texts: Vec<_> = read(&new)
+        .comments(&cancel)
+        .unwrap()
+        .into_iter()
+        .map(|c| c.text)
+        .collect();
+    assert_eq!(texts, ["Please check", "Changed", "New", "", "", ""]);
 }

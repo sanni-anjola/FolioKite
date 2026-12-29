@@ -313,7 +313,10 @@ pub(super) fn library_enter(
     library: State<Library>,
     id: u64,
 ) -> Result<Place> {
-    let doc = session.get(id)?;
+    let doc = session
+        .docs
+        .original(id)
+        .ok_or("This document has closed.")?;
     let print = doc.fingerprint()?;
     let mut store = library.store.lock().unwrap();
     let (key, place) = store.enter(

@@ -83,10 +83,11 @@ pub(super) enum OpenReply {
 
 impl Session {
     fn inputs(&self, id: u64) -> Result<Inputs> {
-        let primary = self.get(id)?;
+        // The pages people arrange are those of the latest version.
+        let (key, primary) = self.docs.latest(id).ok_or("This document has closed.")?;
         primary.editable()?;
         let mut files = self.docs.added(id);
-        files.insert(id, primary);
+        files.insert(key, primary);
         Ok(files)
     }
 }

@@ -176,6 +176,8 @@ pub struct Document {
     pub read_only: Option<&'static str>,
     pub form: Option<forms::Form>,
     pub permissions: Option<Permissions>,
+    /// Content was removed for good, here or in the file this was made from.
+    redacted: bool,
     password: Option<Password>,
     _workspace: Option<tempfile::TempDir>,
     image: Option<(PathBuf, u64, SystemTime)>,
@@ -259,6 +261,7 @@ impl Document {
             read_only,
             form,
             permissions,
+            redacted: false,
             password,
             _workspace: None,
             image: None,
@@ -458,6 +461,7 @@ fn commit(
 }
 
 mod appearance;
+pub mod changes;
 mod density;
 mod geometry;
 use geometry::Geometry;

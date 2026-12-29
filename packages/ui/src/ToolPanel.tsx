@@ -1,5 +1,5 @@
 import { useState, type ReactNode } from 'react'
-import { CheckCircle2 } from 'lucide-react'
+import { CheckCircle2, SlidersHorizontal } from 'lucide-react'
 import type { Output } from '@foliokite/client'
 import { size } from './App'
 import { PanelHead } from './ToolsPanel'
@@ -8,18 +8,24 @@ import './tools.css'
 /** The panel beside the page for one tool: its settings, then its result. */
 export function ToolPanel({
   title,
+  done,
   output,
   saved,
   save,
+  next,
   reset,
   close,
   children,
   result,
 }: {
   title: string
+  /** What the tool did, once there is a result. */
+  done: string
   output?: Output
   saved: boolean
   save: () => void
+  /** Go on with another tool on top of this result. */
+  next: () => void
   reset: () => void
   close: () => void
   children: ReactNode
@@ -33,17 +39,11 @@ export function ToolPanel({
         <div className="resultInfo">
           <div className="success" role="status">
             <CheckCircle2 />
-            {saved ? 'Copy saved' : 'Ready to save'}
+            {done}
           </div>
           <div className="compareHelp">{result}</div>
-          <small className="resultNote">
-            {size(output.bytes)} · Your original stays unchanged.
-          </small>
-          {!saved && (
-            <button className="primary full" onClick={save}>
-              Save result
-            </button>
-          )}
+          <small className="resultNote">{size(output.bytes)}</small>
+          <GoOn {...{ saved, save, next }} />
           <button className="textBtn" onClick={reset}>
             Change settings
           </button>
@@ -52,6 +52,38 @@ export function ToolPanel({
         children
       )}
     </section>
+  )
+}
+
+/** Save now, or do more first. Both work, so say so. */
+export function GoOn({
+  saved,
+  save,
+  next,
+}: {
+  saved: boolean
+  save: () => void
+  next: () => void
+}) {
+  return (
+    <>
+      {saved ? (
+        <p className="goOn">Copy saved. You can still do more and save again.</p>
+      ) : (
+        <p className="goOn">
+          Carry on with another tool. Everything is saved together when you are ready.
+        </p>
+      )}
+      <button className={saved ? 'primary full' : 'secondary full'} onClick={next}>
+        <SlidersHorizontal />
+        Next tool
+      </button>
+      {!saved && (
+        <button className="primary full" onClick={save}>
+          Save a copy
+        </button>
+      )}
+    </>
   )
 }
 

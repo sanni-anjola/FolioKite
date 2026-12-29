@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type PointerEvent } from 'react'
 import { FileX2, Square, TextSelect, Undo2 } from 'lucide-react'
 import type { Area, Output, Reader } from '@foliokite/client'
 import { coordinates, selectedLines } from './Review'
+import { doneText } from './Changes'
 import { ToolPanel } from './ToolPanel'
 import { findBoxes, offstage, type Box } from './words'
 
@@ -200,6 +201,7 @@ export function RedactPanel({
   output?: Output
   saved: boolean
   save: () => void
+  next: () => void
   reset: () => void
   close: () => void
 }) {
@@ -252,6 +254,7 @@ export function RedactPanel({
   return (
     <ToolPanel
       title="Redact"
+      done={doneText('redact')}
       {...panel}
       result={
         <>
@@ -262,7 +265,7 @@ export function RedactPanel({
           <p>
             Look through the pages before you save. Anything still visible is still in the copy.
           </p>
-          <p>Redacted pages are now pictures. To search them again, open the copy and use OCR.</p>
+          <p>Redacted pages are now pictures. To search them again, use OCR next.</p>
         </>
       }
     >

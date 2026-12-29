@@ -1,4 +1,4 @@
-import type { Page } from '@playwright/test'
+import { expect, type Page } from '@playwright/test'
 
 const button = (page: Page, name: string) => page.getByRole('button', { name, exact: true })
 
@@ -25,4 +25,14 @@ export async function flaws(page: Page, part: string): Promise<string[]> {
     })
     return violations.flatMap((v: any) => v.nodes.map((n: any) => v.id + ': ' + n.html))
   }, part)
+}
+
+/** Save through the list of changes, which names each of them. */
+export async function saveChanges(page: Page, count: number) {
+  const name = 'Save ' + count + (count === 1 ? ' change' : ' changes')
+  await page.getByRole('button', { name, exact: true }).click()
+  const list = page.getByRole('dialog', { name: /^Changes to / })
+  await expect(list.getByRole('listitem')).toHaveCount(count)
+  await list.getByRole('button', { name: 'Save a copy' }).click()
+  await expect(list).toHaveCount(0)
 }

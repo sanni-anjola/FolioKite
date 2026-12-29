@@ -74,21 +74,21 @@ pub(super) async fn read_range(
     offset: u64,
     length: u32,
 ) -> Result<Response> {
-    let doc = session.get(id)?;
+    let doc = session.file(id)?;
     let bytes = tauri::async_runtime::spawn_blocking(move || doc.read_range(offset, length))
         .await
         .map_err(|_| "Read failed.")??;
-    session.get(id)?;
+    session.file(id)?;
     Ok(Response::new(bytes))
 }
 
 #[tauri::command]
 pub(super) async fn pdf_outline(session: State<'_, Session>, id: u64) -> Result<serde_json::Value> {
-    let doc = session.get(id)?;
+    let doc = session.file(id)?;
     let result = tauri::async_runtime::spawn_blocking(move || doc.outline())
         .await
         .map_err(|_| "Outline unavailable.")??;
-    session.get(id)?;
+    session.file(id)?;
     Ok(result)
 }
 

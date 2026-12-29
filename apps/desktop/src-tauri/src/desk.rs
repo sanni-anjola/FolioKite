@@ -7,9 +7,15 @@ use std::{
 
 /// Each document holds a password, a form and temporary copies in memory.
 pub(super) const MOST: usize = 20;
+/// Every version is a complete file on disk.
+pub(super) const VERSIONS: usize = 20;
 
 struct Open<D, R> {
+    /// The file as it was opened.
     doc: Arc<D>,
+    /// What people made of it since, step by step. Tools and saves start from
+    /// the last one.
+    versions: Vec<(u64, Arc<D>)>,
     result: Option<(u64, Arc<R>)>,
     /// Files added in the organizer, or the saved copy that people print from.
     added: HashMap<u64, Arc<D>>,
@@ -36,6 +42,7 @@ impl<D, R> Desk<D, R> {
             id,
             Open {
                 doc,
+                versions: Vec::new(),
                 result: None,
                 added: HashMap::new(),
                 dirty: false,
@@ -48,16 +55,55 @@ impl<D, R> Desk<D, R> {
     pub(super) fn clear(&self) {
         self.0.lock().unwrap().clear();
     }
+    /// The document with every change so far.
     pub(super) fn get(&self, id: u64) -> Option<Arc<D>> {
+        self.latest(id).map(|(_, d)| d)
+    }
+    /// The same, with the number that its pages are read by.
+    pub(super) fn latest(&self, id: u64) -> Option<(u64, Arc<D>)> {
+        self.with(id, |o| {
+            o.versions
+                .last()
+                .cloned()
+                .unwrap_or_else(|| (id, o.doc.clone()))
+        })
+    }
+    /// The file as it was opened.
+    pub(super) fn original(&self, id: u64) -> Option<Arc<D>> {
         self.with(id, |o| o.doc.clone())
     }
-    /// A document of its own, or a file added to one.
+    /// The one file with this number: a document as it was opened, one of its
+    /// versions or a file added to it. The bytes behind a number never change.
     pub(super) fn find(&self, id: u64) -> Option<Arc<D>> {
         let docs = self.0.lock().unwrap();
         docs.get(&id)
             .map(|o| &o.doc)
-            .or_else(|| docs.values().find_map(|o| o.added.get(&id)))
+            .or_else(|| {
+                docs.values().find_map(|o| {
+                    let version = o.versions.iter().find(|(key, _)| *key == id);
+                    version.map(|(_, d)| d).or_else(|| o.added.get(&id))
+                })
+            })
             .cloned()
+    }
+    /// Go on from a result. False when it is no longer there.
+    pub(super) fn keep(&self, id: u64, result: u64, take: impl FnOnce(&R) -> Arc<D>) -> bool {
+        self.with(id, |o| {
+            let taken = o.result.take_if(|(key, _)| *key == result);
+            taken.map(|(key, r)| o.versions.push((key, take(&r))))
+        })
+        .flatten()
+        .is_some()
+    }
+    pub(super) fn versions(&self, id: u64) -> usize {
+        self.with(id, |o| o.versions.len()).unwrap_or_default()
+    }
+    /// Go back to an earlier version. None are left when that is the original.
+    pub(super) fn back(&self, id: u64, versions: usize) {
+        self.with(id, |o| {
+            o.versions.truncate(versions);
+            o.result = None;
+        });
     }
     pub(super) fn whose(&self, test: impl Fn(&D) -> bool) -> Option<u64> {
         let docs = self.0.lock().unwrap();
@@ -104,6 +150,41 @@ impl<D, R> Desk<D, R> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn versions_build_on_each_other_and_come_off_in_order() {
+        let desk = Desk::<&str, &str>::default();
+        desk.open(1, Arc::new("one"));
+        desk.open(2, Arc::new("two"));
+        let make = |key, name| desk.set_result(1, key, Arc::new(name));
+        let keep = |id, key| desk.keep(id, key, |r| Arc::new(*r));
+        make(11, "cropped");
+        assert_eq!(*desk.get(1).unwrap(), "one");
+        // Not in another tab, not an older result and not twice.
+        assert!(!keep(2, 11) && !keep(1, 10));
+        assert!(keep(1, 11) && !keep(1, 11));
+        make(12, "numbered");
+        assert!(keep(1, 12));
+        assert_eq!(desk.latest(1).unwrap(), (12, Arc::new("numbered")));
+        assert_eq!((desk.versions(1), desk.versions(2)), (2, 0));
+        // Every number still reads its own file.
+        assert_eq!(*desk.find(1).unwrap(), "one");
+        assert_eq!(*desk.find(11).unwrap(), "cropped");
+        assert_eq!(*desk.original(1).unwrap(), "one");
+        assert_eq!(desk.whose(|d| *d == "one"), Some(1));
+
+        make(13, "not kept");
+        desk.back(1, 1);
+        assert_eq!(*desk.get(1).unwrap(), "cropped");
+        assert!(desk.find(12).is_none() && desk.result(13).is_none());
+        desk.back(1, 0);
+        assert_eq!(desk.latest(1).unwrap(), (1, Arc::new("one")));
+        assert_eq!(*desk.get(2).unwrap(), "two");
+
+        make(14, "late");
+        desk.close(1);
+        assert!(!keep(1, 14) && desk.find(14).is_none());
+    }
 
     #[test]
     fn documents_keep_to_themselves() {

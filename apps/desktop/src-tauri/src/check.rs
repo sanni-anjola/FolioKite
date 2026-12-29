@@ -71,23 +71,23 @@ fn sample(binary: PathBuf) -> Result<Document> {
         &flag,
         |_| {},
     )?;
-    let marks=serde_json::from_value::<Vec<Mark>>(serde_json::json!([
-        {"page":1,"turns":0,"kind":"text","text":"Zoë","x":32,"y":44,"width":32,"height":18},
-        {"page":2,"turns":0,"kind":"ink","strokes":[[[0.1,0.2],[0.8,0.7]]],"x":30,"y":42,"width":72,"height":24}
-    ])).map_err(|_|"Invalid mark sample.")?;
-    doc.mark_copy(
-        &marks,
-        &Rotation::default(),
-        &dir.path().join("Marks check.pdf"),
-        &flag,
-        |_| {},
-    )?;
-    let review: Review = serde_json::from_value(serde_json::json!({"flatten":false,"edits":[
-    {"page":1,"kind":"note","at":[42,40],"color":[255,210,40],"text":"Check ✓"}
-    ]}))
-    .map_err(|_| "Invalid review sample.")?;
-    let reviewed = dir.path().join("Review check.pdf");
-    doc.review_copy(&review, &Rotation::default(), &reviewed, &flag, |_| {})?;
+    // Marks, a comment and a turn in one copy, as people save them.
+    let changes: Changes = serde_json::from_value(serde_json::json!({
+        "marks": [
+            {"page":1,"turns":0,"kind":"text","text":"Zoë","x":32,"y":44,"width":32,"height":18},
+            {"page":2,"turns":0,"kind":"ink","strokes":[[[0.1,0.2],[0.8,0.7]]],"x":30,"y":42,"width":72,"height":24}
+        ],
+        "review": {"flatten":false,"edits":[
+            {"page":1,"kind":"note","at":[42,40],"color":[255,210,40],"text":"Check ✓"}
+        ]},
+    }))
+    .map_err(|_| "Invalid sample of changes.")?;
+    let reviewed = dir.path().join("Changes check.pdf");
+    let turned = Rotation {
+        all: 1,
+        ..Default::default()
+    };
+    doc.changed_copy(&changes, &turned, &reviewed, &flag, |_| {})?;
     let copy = Document::open_reader(binary, reviewed, &flag)?;
     if !copy
         .comments(&flag)?

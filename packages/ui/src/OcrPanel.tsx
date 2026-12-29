@@ -3,6 +3,7 @@ import { CheckCircle2, ChevronRight, ScanText, X } from 'lucide-react'
 import type { DocumentInfo, OcrSummary, OcrTools, Output, Rotation, Word } from '@foliokite/client'
 import { ranges } from './pages'
 import { size } from './App'
+import { GoOn } from './ToolPanel'
 import { PanelHead } from './ToolsPanel'
 import './ocr.css'
 
@@ -21,7 +22,10 @@ interface Props {
   onResult: (output: Output) => void
   highlight: (word: Word) => void
   save: () => void
+  next: () => void
   saved: boolean
+  /** Make other changes part of the file first. */
+  before: () => Promise<unknown>
 }
 
 function Transcript({
@@ -91,7 +95,9 @@ export function OcrPanel({
   onResult,
   highlight,
   save,
+  next,
   saved,
+  before,
 }: Props) {
   const current = useRef(page)
   current.current = page
@@ -131,6 +137,7 @@ export function OcrPanel({
         setStatus({ done, total: numbers.length, stage, start })
       progress(0, 'Preparing pages')
       try {
+        await before()
         const result = await tools.run(doc.id, plan, numbers, progress)
         setSummary(result.summary)
         if (result.output) {
@@ -231,13 +238,8 @@ export function OcrPanel({
           )}
           {output && summary ? (
             <>
-              <button className="primary" onClick={save}>
-                {saved ? 'Save another copy' : 'Save searchable copy'}
-              </button>
-              <small>
-                {saved ? 'Saved · ' : ''}
-                {size(output.bytes)} · Original scan quality
-              </small>
+              <small>{size(output.bytes)} · Original scan quality</small>
+              <GoOn {...{ saved, save, next }} />
               <h3>Page {page}</h3>
               {summary.existing.includes(page) ? (
                 <p>Existing text preserved. OCR skipped this page.</p>

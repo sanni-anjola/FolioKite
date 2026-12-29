@@ -188,7 +188,7 @@ impl Document {
     }
 
     pub fn is_redacted_copy(&self) -> bool {
-        self._workspace.is_some() && self.path.file_name() == Some(OsStr::new("redacted.pdf"))
+        self.redacted
     }
 }
 
@@ -301,8 +301,9 @@ impl Job {
         self.clean(doc, &joined, &path, cancel)?;
         stage("Checking that the content is gone");
         doc.validate(&path, cancel)?;
-        let mut pdf = Document::open(doc.engine.clone(), path, cancel)?;
+        let pdf = Document::open(doc.engine.clone(), path, cancel)?;
         self.verify(&pdf, cancel)?;
+        drop(pdf);
         doc.unchanged()?;
         check(cancel)?;
         for item in fs::read_dir(root).map_err(|_| WRITE_ERROR)? {
@@ -311,9 +312,10 @@ impl Job {
                 fs::remove_file(file).map_err(|_| WRITE_ERROR)?;
             }
         }
-        pdf._workspace = Some(self.scratch);
+        let mut pdf = doc.version(root.join("redacted.pdf"), self.scratch, cancel)?;
+        pdf.redacted = true;
         Ok(Prepared {
-            pdf,
+            pdf: pdf.into(),
             profile: None,
             limit: None,
         })

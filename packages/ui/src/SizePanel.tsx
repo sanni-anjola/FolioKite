@@ -2,6 +2,8 @@ import { useState } from 'react'
 import { ArrowDown, Check, CheckCircle2 } from 'lucide-react'
 import type { Analysis, Output, Profile, Task } from '@foliokite/client'
 import { size } from './App'
+import { doneText } from './Changes'
+import { GoOn } from './ToolPanel'
 import { PanelHead } from './ToolsPanel'
 
 const profiles: Profile[] = ['lossless', 'detail', 'balanced', 'compact']
@@ -25,6 +27,7 @@ type Props = {
   reset: () => void
   prepare: (task: Task, smaller?: boolean) => void
   save: () => void
+  next: () => void
   saved: boolean
 }
 
@@ -36,6 +39,7 @@ export function SizePanel({
   reset,
   prepare,
   save,
+  next: another,
   saved,
 }: Props) {
   const [profile, setProfile] = useState<Profile>(analysis?.recommended ?? 'lossless')
@@ -76,7 +80,7 @@ export function SizePanel({
         <div className="resultInfo">
           <div className="success">
             <CheckCircle2 />
-            {saved ? 'Copy saved' : 'Ready to save'}
+            {doneText(analysis ? 'compress' : 'resize')}
           </div>
           <div className="resultSize" title={output.bytes.toLocaleString() + ' bytes'}>
             {size(output.bytes)}
@@ -110,15 +114,8 @@ export function SizePanel({
                 : 'Fits your size limit.'}
             </p>
           )}
-          <p className="compareHelp">
-            Switch between Original and Result to check each page. Saving creates a separate copy of
-            the result.
-          </p>
-          {!saved && (
-            <button className="primary full" onClick={save}>
-              Save result
-            </button>
-          )}
+          <p className="compareHelp">Switch between Before and After to check each page.</p>
+          <GoOn {...{ saved, save }} next={another} />
           {next && !missed && (
             <>
               <button
@@ -129,7 +126,7 @@ export function SizePanel({
                 Make smaller
               </button>
               <small>
-                Try {labels[next]} from the original. {descriptions[next]}
+                Try {labels[next]} instead. {descriptions[next]}
               </small>
             </>
           )}
@@ -177,7 +174,7 @@ export function SizePanel({
               </div>
               <p>
                 {fits
-                  ? 'Your original already fits this limit.'
+                  ? 'Your PDF already fits this limit.'
                   : amount && !valid
                     ? 'Enter a positive size.'
                     : analysis.eligible

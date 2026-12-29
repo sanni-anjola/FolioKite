@@ -1,6 +1,6 @@
 //! Crop, page numbers and stamps on pages that are turned, moved and scaled.
 use foliokite_core::rotation::Rotation;
-use foliokite_engines::document::{Document, marks::Mark, optimize::Task};
+use foliokite_engines::document::{Document, changes::Changes, marks::Mark, optimize::Task};
 use image::GrayImage;
 use serde_json::{Value, json};
 use std::{
@@ -275,5 +275,156 @@ fn stamps_are_words_in_a_colored_box() {
     ));
     if let Some(folder) = std::env::var_os("FOLIOKITE_KEEP") {
         fs::copy(&saved, Path::new(&folder).join("stamped.pdf")).unwrap();
+    }
+}
+
+/// The edges of everything in one color, as fractions of the page people see.
+fn found(path: &Path, n: u32, color: impl Fn([u8; 3]) -> bool) -> [f64; 4] {
+    let dir = tempfile::tempdir().unwrap();
+    let base = dir.path().join("page");
+    let n = n.to_string();
+    let status = Command::new("pdftoppm")
+        .args(["-r", "100", "-png", "-cropbox", "-singlefile"])
+        .args(["-f", &n, "-l", &n])
+        .args([path, &base])
+        .status()
+        .unwrap();
+    assert!(status.success());
+    let image = image::open(base.with_extension("png")).unwrap().into_rgb8();
+    let mut edges = [f64::INFINITY, f64::INFINITY, 0., 0.];
+    let (w, h) = (f64::from(image.width()), f64::from(image.height()));
+    for (x, y, pixel) in image.enumerate_pixels().filter(|(_, _, p)| color(p.0)) {
+        let _ = pixel;
+        let (x, y) = (f64::from(x), f64::from(y));
+        edges = [
+            edges[0].min(x / w),
+            edges[1].min(y / h),
+            edges[2].max((x + 1.) / w),
+            edges[3].max((y + 1.) / h),
+        ];
+    }
+    edges
+}
+fn near(found: [f64; 4], wanted: [f64; 4], what: &str) {
+    assert!(
+        found.iter().zip(wanted).all(|(a, b)| (a - b).abs() < 0.012),
+        "{what}: {found:?}, not {wanted:?}"
+    );
+}
+
+#[test]
+fn marks_and_comments_stay_in_place_through_turns_and_tools() {
+    let dir = tempfile::tempdir().unwrap();
+    let source = turned(dir.path());
+    let before = fs::read(&source).unwrap();
+    let doc = read(&source);
+    // The size people see, in points. Page 4 counts every unit double.
+    let sizes = [(360., 540.), (540., 360.), (360., 540.), (1080., 720.)];
+    let stamp = [0.4, 0.5, 0.7, 0.6];
+    let gold = [0.3, 0.72, 0.6, 0.8];
+    let (mut marks, mut edits) = (vec![], vec![]);
+    for (i, (w, h)) in sizes.into_iter().enumerate() {
+        let place = |[l, t, r, b]: [f64; 4]| [l * w, t * h, (r - l) * w, (b - t) * h];
+        let [x, y, width, height] = place(stamp);
+        marks.push(json!({
+            "page": i + 1, "turns": 0, "kind": "stamp", "text": "PAID", "note": "",
+            "color": [255, 0, 0], "x": x, "y": y, "width": width, "height": height,
+        }));
+        let [x, y, width, height] = place(gold);
+        edits.push(json!({
+            "page": i + 1, "kind": "markup", "style": "highlight", "color": [255, 190, 20],
+            "lines": [[x, y, width, height, 0]], "text": "Check this",
+        }));
+    }
+    let changes: Changes = serde_json::from_value(
+        json!({"marks": marks, "review": {"flatten": false, "edits": edits}}),
+    )
+    .unwrap();
+    let turned_once = Rotation {
+        all: 1,
+        ..Default::default()
+    };
+    let red = |[r, g, b]: [u8; 3]| r > 200 && g < 90 && b < 90;
+    let yellow = |[r, g, b]: [u8; 3]| r > 235 && (180..250).contains(&g) && b < 175;
+    // One quarter turn to the right moves the top edge to the right.
+    let turn = |[l, t, r, b]: [f64; 4]| [1. - b, l, 1. - t, r];
+
+    let together = dir.path().join("together.pdf");
+    doc.changed_copy(&changes, &turned_once, &together, &no(), |_| {})
+        .unwrap();
+    let first = doc.apply(&changes, &turned_once, &no(), |_| {}).unwrap();
+    assert_eq!(first.pdf.name, doc.name);
+    // The next tools start from a copy that is turned already.
+    let still = Rotation::default();
+    let crop = json!({"kind": "crop", "left": 0.1, "top": 0.2, "right": 0, "bottom": 0, "from": 1, "to": 4});
+    let second = first
+        .pdf
+        .prepare(serde_json::from_value(crop).unwrap(), &still, &no(), |_| {})
+        .unwrap();
+    let numbers = json!({
+        "kind": "number", "from": 1, "to": 4, "start": 7, "style": "words",
+        "side": "center", "top": false, "size": 12, "margin": 20,
+    });
+    let third = second
+        .pdf
+        .prepare(
+            serde_json::from_value(numbers).unwrap(),
+            &still,
+            &no(),
+            |_| {},
+        )
+        .unwrap();
+    let last = dir.path().join("last.pdf");
+    third
+        .pdf
+        .changed_copy(&Changes::default(), &still, &last, &no(), |_| {})
+        .unwrap();
+    let cut = |[l, t, r, b]: [f64; 4]| {
+        [
+            (l - 0.1) / 0.9,
+            (t - 0.2) / 0.8,
+            (r - 0.1) / 0.9,
+            (b - 0.2) / 0.8,
+        ]
+    };
+    for n in 1..=4 {
+        for (color, place) in [(&red as &dyn Fn([u8; 3]) -> bool, stamp), (&yellow, gold)] {
+            let what = format!("page {n}, {place:?}");
+            near(found(&together, n, color), turn(place), &what);
+            near(found(&last, n, color), cut(turn(place)), &what);
+        }
+        let words = text(&last, n);
+        assert!(words.contains("PAID"), "{words}");
+        assert!(words.contains(&format!("Page {} of 10", n + 6)), "{words}");
+    }
+    assert_eq!(read(&last).comments(&no()).unwrap().len(), 4);
+    assert_eq!(fs::read(&source).unwrap(), before);
+}
+
+#[test]
+fn an_interrupted_save_of_both_kinds_leaves_nothing() {
+    let dir = tempfile::tempdir().unwrap();
+    let doc = read(&turned(dir.path()));
+    let changes: Changes = serde_json::from_value(json!({
+        "marks": [{"page": 1, "turns": 0, "kind": "tick", "x": 30, "y": 40, "width": 20, "height": 20}],
+        "review": {"flatten": false, "edits": [{"page": 1, "kind": "note", "color": [255, 190, 20], "at": [50, 50], "text": "Hi"}]},
+    }))
+    .unwrap();
+    let dest = dir.path().join("copy.pdf");
+    for stop in [
+        "Reading",
+        "Saving filled",
+        "Checking filled",
+        "Saving review",
+        "Checking reviewed",
+    ] {
+        let cancel = no();
+        let result = doc.changed_copy(&changes, &Rotation::default(), &dest, &cancel, |stage| {
+            if stage.starts_with(stop) {
+                cancel.store(true, std::sync::atomic::Ordering::Relaxed);
+            }
+        });
+        assert!(result.is_err(), "{stop}");
+        assert_eq!(fs::read_dir(dir.path()).unwrap().count(), 1, "{stop}");
     }
 }

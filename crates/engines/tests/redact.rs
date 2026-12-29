@@ -1,5 +1,7 @@
 use foliokite_core::rotation::Rotation;
-use foliokite_engines::document::{Document, optimize::Prepared, redact::Redaction};
+use foliokite_engines::document::{
+    Document, changes::Changes, optimize::Prepared, redact::Redaction,
+};
 use serde_json::{Value, json};
 use std::{
     fs,
@@ -459,4 +461,67 @@ fn a_photo_is_stored_as_jpeg_and_still_black() {
     result.save(&doc, &saved, &no()).unwrap();
     assert!(contains(&fs::read(&saved).unwrap(), b"/DCTDecode"));
     assert!(dark(&saved, 1, [0.35, 0.22, 0.62, 0.39]));
+}
+
+/// Somebody types the secret and writes it in a comment before redacting, and
+/// goes on working afterwards.
+#[test]
+fn redaction_holds_with_other_changes_before_and_after_it() {
+    let dir = tempfile::tempdir().unwrap();
+    let source = trap(dir.path(), false);
+    let doc = read(&source);
+    let plain = Rotation::default;
+    let changes = |value: Value| serde_json::from_value::<Changes>(value).unwrap();
+    let typed = changes(json!({
+        "marks": [{"page": 1, "turns": 0, "kind": "text", "text": SECRET, "x": 60, "y": 260, "width": 120, "height": 20}],
+        "review": {"flatten": false, "edits": [
+            {"page": 1, "kind": "note", "color": [255, 190, 20], "at": [60, 200], "text": SECRET},
+            {"page": 2, "kind": "note", "color": [255, 190, 20], "at": [60, 200], "text": "Fine"}
+        ]},
+    }));
+    let first = doc.apply(&typed, &plain(), &no(), |_| {}).unwrap();
+    assert!(!first.pdf.is_redacted_copy());
+    let marked = dir.path().join("marked.pdf");
+    first.save(&doc, &marked, &no()).unwrap();
+    // The page now has the secret once more, in a font of its own.
+    let count = |path| page_text(path, 1).matches(SECRET).count();
+    assert_eq!(count(&marked), count(&source) + 1);
+
+    let order = json!({"areas": boxes(), "all": false});
+    let (_, second) = redact(&first.pdf, &marked, order, plain());
+    assert!(second.pdf.is_redacted_copy());
+    let numbers = json!({
+        "kind": "number", "from": 1, "to": 3, "start": 1, "style": "plain",
+        "side": "center", "top": false, "size": 12, "margin": 20,
+    });
+    let third = second
+        .pdf
+        .prepare(
+            serde_json::from_value(numbers).unwrap(),
+            &plain(),
+            &no(),
+            |_| {},
+        )
+        .unwrap();
+    let after = changes(json!({
+        "marks": [{"page": 1, "turns": 0, "kind": "tick", "x": 30, "y": 440, "width": 20, "height": 20}],
+        "review": {"flatten": false, "edits": [{"page": 1, "kind": "note", "color": [255, 190, 20], "at": [300, 440], "text": "Done"}]},
+    }));
+    let fourth = third.pdf.apply(&after, &plain(), &no(), |_| {}).unwrap();
+    assert!(third.pdf.is_redacted_copy() && fourth.pdf.is_redacted_copy());
+    let saved = dir.path().join("saved.pdf");
+    fourth.save(&doc, &saved, &no()).unwrap();
+    assert_eq!(traces(&saved), Vec::<String>::new());
+    assert_eq!(page_text(&saved, 1).trim(), "1");
+    assert!(dark(&saved, 1, [0.1, 0.12, 0.95, 0.42]));
+    let left: Vec<_> = read(&saved)
+        .comments(&no())
+        .unwrap()
+        .into_iter()
+        .map(|c| c.text)
+        .collect();
+    assert!(
+        left.contains(&"Done".into()) && left.contains(&"Fine".into()),
+        "{left:?}"
+    );
 }

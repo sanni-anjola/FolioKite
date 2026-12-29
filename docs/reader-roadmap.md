@@ -27,6 +27,7 @@ Opening FolioKite without a file still goes to Home, with **Open PDF**, **Merge 
 - Put what people do most in the top bar: **Read**, **Comment**, **Fill & Sign** and **Pages**. List everything in a searchable **Tools** panel beside the page. Keep how the page looks in one View menu. Keep the current dedicated tool controls and result comparison where useful.
 - Preserve page, scroll position, zoom and selection when entering or leaving a tool. Returning from a preview restores the working document. Never discard drafts when a dialog is canceled.
 - Separate temporary view rotation from changing saved page rotation. Reading, zooming and searching never mark a document as edited.
+- Collect comments, filled-in marks, turned pages and the results of tools, and write them into one copy. List them before saving, each with **Undo**. See [the notes](notes/one-save.md).
 - Open every file in its own tab with its own files, undo, drafts and unsaved state. Ask **Save a copy**, **Discard** or **Cancel** when closing an edited document. Run one job at a time across tabs. See [the notes](notes/tabs-and-recent-files.md).
 
 ## Starting point

@@ -1,6 +1,6 @@
 # Development guide
 
-For work after the first beta, see the [M6 reader guide](notes/M6.md), [M7 password guide](notes/M7.md), [M8 form guide](notes/M8.md), [M9 Fill & Sign guide](notes/M9.md), [M10 review guide](notes/M10.md) and [reader roadmap](reader-roadmap.md).
+For work after the first beta, see the [M6 reader guide](notes/M6.md), [M7 password guide](notes/M7.md), [M8 form guide](notes/M8.md), [M9 Fill & Sign guide](notes/M9.md), [M10 review guide](notes/M10.md), [several changes in one copy](notes/one-save.md) and [reader roadmap](reader-roadmap.md).
 
 FolioKite is a [Tauri 2](https://v2.tauri.app) app with a Rust core and a React interface. It runs [qpdf](https://github.com/qpdf/qpdf) and [Tesseract](https://github.com/tesseract-ocr/tesseract) as separate programs.
 

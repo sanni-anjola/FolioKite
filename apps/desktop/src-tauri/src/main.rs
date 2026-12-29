@@ -3,11 +3,12 @@
 use foliokite_core::Profile;
 use foliokite_core::rotation::Rotation;
 use foliokite_engines::document::{
-    Document, forms,
-    marks::Mark,
+    Document,
+    changes::Changes,
+    forms,
     optimize::{Analysis, Prepared, Task},
     protection::{PASSWORD_REQUIRED, Password, Permissions, WRONG_PASSWORD},
-    review::{Comment, Review},
+    review::Comment,
 };
 use foliokite_engines::document::{
     organize::{self, Batch, Inputs, Page},
@@ -55,9 +56,17 @@ struct Session {
 }
 
 impl Session {
+    /// The document with every change so far.
     fn get(&self, id: u64) -> Result<Arc<Document>> {
         self.docs
             .get(id)
+            .ok_or_else(|| "This document has closed.".into())
+    }
+    /// The one file with this number, for reading its pages.
+    fn file(&self, id: u64) -> Result<Arc<Document>> {
+        self.docs
+            .find(id)
+            .or_else(|| self.docs.result(id).map(|r| r.pdf.clone()))
             .ok_or_else(|| "This document has closed.".into())
     }
     fn prepared(&self, id: u64) -> Result<Arc<Prepared>> {
@@ -106,23 +115,14 @@ fn engine(app: &AppHandle) -> Result<PathBuf> {
 
 #[tauri::command]
 async fn page(session: State<'_, Session>, id: u64, number: u32) -> Result<Response> {
-    let doc = session.docs.find(id);
-    let result = match doc {
-        Some(_) => None,
-        None => Some(session.prepared(id)?),
-    };
+    let doc = session.file(id)?;
     let cancel = Flag::default();
     if let Some(prev) = session.preview.lock().unwrap().replace(cancel.clone()) {
         prev.store(true, Ordering::Relaxed);
     }
-    let bytes = tauri::async_runtime::spawn_blocking(move || match result {
-        Some(output) => output.pdf.preview(number, &cancel),
-        None => doc
-            .ok_or("This document has closed.")?
-            .preview(number, &cancel),
-    })
-    .await
-    .map_err(|_| "Preview unavailable.")??;
+    let bytes = tauri::async_runtime::spawn_blocking(move || doc.preview(number, &cancel))
+        .await
+        .map_err(|_| "Preview unavailable.")??;
     Ok(Response::new(bytes))
 }
 
@@ -216,6 +216,64 @@ fn discard_result(session: State<Session>, id: u64) {
     session.docs.discard(id);
 }
 
+const TOO_MANY: &str = "Save a copy and open it before you change more.";
+
+/// Go on from the result of a tool. The next one works on top of it.
+#[tauri::command]
+fn keep_result(session: State<Session>, id: u64, result: u64) -> Result<()> {
+    if session.docs.versions(id) >= desk::VERSIONS {
+        return Err(TOO_MANY.into());
+    }
+    if !session.docs.keep(id, result, |r| r.pdf.clone()) {
+        return Err("This result has closed.".into());
+    }
+    Ok(())
+}
+
+/// Put comments and marks into a version that tools can work on. Turned pages
+/// stay with the caller: every tool turns them itself.
+#[tauri::command]
+async fn apply_changes(
+    session: State<'_, Session>,
+    id: u64,
+    changes: Changes,
+    progress: Channel<String>,
+) -> Result<Output> {
+    if session.docs.versions(id) >= desk::VERSIONS {
+        return Err(TOO_MANY.into());
+    }
+    let doc = session.get(id)?;
+    let cancel = session.begin()?;
+    let result = tauri::async_runtime::spawn_blocking(move || {
+        doc.apply(&changes, &Rotation::default(), &cancel, |s| {
+            let _ = progress.send(s.into());
+        })
+    })
+    .await;
+    let flag = session.job.lock().unwrap().take().unwrap();
+    let r = result.map_err(|_| "Couldn’t add your changes.")??;
+    session.get(id)?;
+    if flag.load(Ordering::Relaxed) {
+        return Err("Cancelled".into());
+    }
+    let key = session.next.fetch_add(1, Ordering::Relaxed);
+    let info = Output {
+        id: key,
+        bytes: r.pdf.bytes,
+        profile: None,
+        limit: None,
+    };
+    session.docs.set_result(id, key, Arc::new(r));
+    session.docs.keep(id, key, |r| r.pdf.clone());
+    Ok(info)
+}
+
+/// Go back to the first so many versions, or to the original with none.
+#[tauri::command]
+fn undo_changes(session: State<Session>, id: u64, versions: usize) {
+    session.docs.back(id, versions);
+}
+
 #[derive(Serialize)]
 struct Saved {
     #[serde(rename = "printId", skip_serializing_if = "Option::is_none")]
@@ -230,18 +288,17 @@ async fn save_copy(
     session: State<'_, Session>,
     id: u64,
     plan: Rotation,
+    changes: Changes,
     result_id: Option<u64>,
     progress: Channel<String>,
 ) -> Result<Option<Saved>> {
-    write_copy(
-        app,
-        session,
-        id,
-        plan,
-        CopyMode::Normal(result_id),
-        progress,
-    )
-    .await
+    let mode = match result_id {
+        Some(result) if changes.is_empty() => CopyMode::Result(result),
+        // The result was made without them, so it can't be what people see.
+        Some(_) => return Err("Close the tool before saving.".into()),
+        None => CopyMode::Changes(changes),
+    };
+    write_copy(app, session, id, plan, mode, progress).await
 }
 
 #[tauri::command]
@@ -250,6 +307,7 @@ async fn protect_copy(
     session: State<'_, Session>,
     id: u64,
     plan: Rotation,
+    changes: Changes,
     password: Password,
     progress: Channel<String>,
 ) -> Result<Option<Saved>> {
@@ -258,7 +316,7 @@ async fn protect_copy(
         session,
         id,
         plan,
-        CopyMode::Protect(password),
+        CopyMode::Protect(changes, password),
         progress,
     )
     .await
@@ -284,18 +342,6 @@ async fn save_form(
 }
 
 #[tauri::command]
-async fn save_marks(
-    app: AppHandle,
-    session: State<'_, Session>,
-    id: u64,
-    plan: Rotation,
-    marks: Vec<Mark>,
-    progress: Channel<String>,
-) -> Result<Option<Saved>> {
-    write_copy(app, session, id, plan, CopyMode::Marks(marks), progress).await
-}
-
-#[tauri::command]
 async fn pdf_comments(session: State<'_, Session>, id: u64) -> Result<Vec<Comment>> {
     let doc = session.get(id)?;
     let comments =
@@ -306,24 +352,38 @@ async fn pdf_comments(session: State<'_, Session>, id: u64) -> Result<Vec<Commen
     Ok(comments)
 }
 
-#[tauri::command]
-async fn save_review(
-    app: AppHandle,
-    session: State<'_, Session>,
-    id: u64,
-    plan: Rotation,
-    review: Review,
-    progress: Channel<String>,
-) -> Result<Option<Saved>> {
-    write_copy(app, session, id, plan, CopyMode::Review(review), progress).await
+enum CopyMode {
+    /// Comments and marks on the document as it is now.
+    Changes(Changes),
+    /// What a tool made, as it is.
+    Result(u64),
+    Form(forms::Changes),
+    Protect(Changes, Password),
 }
 
-enum CopyMode {
-    Review(Review),
-    Marks(Vec<Mark>),
-    Form(forms::Changes),
-    Normal(Option<u64>),
-    Protect(Password),
+/// The end of the suggested file name.
+fn suffix(mode: &CopyMode, source: &Document, versions: usize) -> &'static str {
+    match mode {
+        CopyMode::Protect(..) => "protected",
+        _ if source.is_redacted_copy() => "redacted",
+        CopyMode::Form(_) => "filled",
+        _ if versions > 1 => "edited",
+        _ if source.is_searchable_copy() => "searchable",
+        CopyMode::Changes(changes) if !changes.is_empty() => match &changes.review {
+            Some(r) if !r.edits.is_empty() => {
+                if versions > 0 || !changes.marks.is_empty() {
+                    "edited"
+                } else if r.flatten {
+                    "flattened"
+                } else {
+                    "reviewed"
+                }
+            }
+            _ if versions > 0 => "edited",
+            _ => "filled",
+        },
+        _ => "copy",
+    }
 }
 
 async fn write_copy(
@@ -343,36 +403,19 @@ async fn write_copy(
         doc.editable()?;
     }
     let prepared = match &mode {
-        CopyMode::Normal(Some(id)) => Some(session.prepared(*id)?),
+        CopyMode::Result(result) => Some(session.prepared(*result)?),
         _ => None,
     };
-    let redacted = prepared.as_ref().is_some_and(|p| p.pdf.is_redacted_copy());
+    let source = prepared.as_ref().map_or(&doc, |p| &p.pdf);
+    let redacted = source.is_redacted_copy();
+    let versions = session.docs.versions(id) + usize::from(prepared.is_some());
+    let suffix = suffix(&mode, source, versions);
     let cancel = session.begin()?;
     let result = tauri::async_runtime::spawn_blocking(move || -> Result<Option<Saved>> {
         let base = doc
             .name
             .get(..doc.name.len().saturating_sub(4))
             .unwrap_or("PDF");
-        let suffix = if matches!(mode, CopyMode::Form(_) | CopyMode::Marks(_)) {
-            "filled"
-        } else if let CopyMode::Review(review) = &mode {
-            if review.flatten {
-                "flattened"
-            } else {
-                "reviewed"
-            }
-        } else if matches!(mode, CopyMode::Protect(_)) {
-            "protected"
-        } else if prepared
-            .as_ref()
-            .is_some_and(|p| p.pdf.is_searchable_copy())
-        {
-            "searchable"
-        } else if redacted {
-            "redacted"
-        } else {
-            "copy"
-        };
         let Some(file) = app
             .dialog()
             .file()
@@ -387,26 +430,38 @@ async fn write_copy(
             dest.set_extension("pdf");
         }
         let mut print_id = None;
-        let bytes = if matches!(
-            mode,
-            CopyMode::Form(_) | CopyMode::Marks(_) | CopyMode::Review(_)
-        ) {
-            let report = |s: &str| {
-                let _ = progress.send(s.into());
-            };
-            let bytes = match &mode {
-                CopyMode::Form(changes) => doc.fill_form(changes, &dest, &cancel, report)?,
-                CopyMode::Review(review) => {
-                    doc.review_copy(review, &plan, &dest, &cancel, report)?
-                }
-                CopyMode::Marks(marks) => doc.mark_copy(marks, &plan, &dest, &cancel, report)?,
-                _ => unreachable!(),
-            };
+        let report = |s: &str| {
+            let _ = progress.send(s.into());
+        };
+        let edited = match &mode {
+            CopyMode::Form(_) => true,
+            CopyMode::Changes(changes) => !changes.is_empty(),
+            _ => false,
+        };
+        let bytes = match mode {
+            CopyMode::Form(ref changes) => doc.fill_form(changes, &dest, &cancel, report)?,
+            CopyMode::Changes(ref changes) => {
+                doc.changed_copy(changes, &plan, &dest, &cancel, report)?
+            }
+            CopyMode::Protect(changes, password) if changes.is_empty() => {
+                doc.protect(&plan, password, &dest, &cancel, report)?
+            }
+            CopyMode::Protect(changes, password) => {
+                let changed = doc.apply(&changes, &plan, &cancel, report)?.pdf;
+                changed.protect(&Rotation::default(), password, &dest, &cancel, report)?
+            }
+            CopyMode::Result(_) => {
+                report("Saving checked copy");
+                let output = prepared.ok_or("This result has closed.")?;
+                output.save(&doc, &dest, &cancel)?
+            }
+        };
+        if edited {
             // Print only from the verified saved file, never from a stale original.
             let state = app.state::<Session>();
             if let Ok(binary) = engine(&app)
                 && let Ok(copy) = Document::open_reader(binary, dest.clone(), &cancel)
-                && (if matches!(mode, CopyMode::Form(_)) {
+                && (if doc.form.is_some() {
                     copy.form.is_some()
                 } else {
                     copy.editable().is_ok()
@@ -420,19 +475,7 @@ async fn write_copy(
                 state.docs.add(id, [(key, Arc::new(copy))]);
                 print_id = Some(key);
             }
-            bytes
-        } else if let CopyMode::Protect(password) = mode {
-            doc.protect(&plan, password, &dest, &cancel, |s| {
-                let _ = progress.send(s.into());
-            })?
-        } else if let Some(output) = prepared {
-            let _ = progress.send("Saving checked copy".into());
-            output.save(&doc, &dest, &cancel)?
-        } else {
-            doc.copy(&plan, &dest, &cancel, |s| {
-                let _ = progress.send(s.to_string());
-            })?
-        };
+        }
         // Bookmarks take their names from headings, which can be what was removed.
         if !redacted {
             app.state::<library::Library>().copied(id, &dest);
@@ -614,11 +657,12 @@ fn main() {
             pages::lock_pdf,
             protect_copy,
             save_form,
-            save_marks,
             signatures::verify_signatures,
             signatures::digital_ids,
             signatures::sign_pdf,
-            save_review,
+            keep_result,
+            apply_changes,
+            undo_changes,
             pdf_comments,
             pages::layout_images,
             pages::export_pages,
@@ -665,4 +709,43 @@ fn main() {
                     .take();
             }
         });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_copy_is_named_after_what_is_in_it() {
+        let binary = std::env::var_os("QPDF").map_or_else(|| "qpdf".into(), PathBuf::from);
+        let flag = AtomicBool::new(false);
+        let pdf = include_bytes!("../../public/alpine.pdf");
+        let doc = Document::sample(binary, pdf, &flag).unwrap();
+        let name = |changes: serde_json::Value, versions| {
+            let changes = serde_json::from_value(changes).unwrap();
+            suffix(&CopyMode::Changes(changes), &doc, versions)
+        };
+        let marks = serde_json::json!([{"page":1,"turns":0,"kind":"tick","x":9,"y":9,"width":9,"height":9}]);
+        let review = |flatten| {
+            serde_json::json!({"flatten":flatten,"edits":[
+                {"page":1,"kind":"note","at":[9,9],"color":[0,0,0],"text":"Hi"}
+            ]})
+        };
+        let none = serde_json::json!({});
+        assert_eq!(name(none.clone(), 0), "copy");
+        assert_eq!(name(none.clone(), 1), "copy");
+        assert_eq!(name(none, 2), "edited");
+        assert_eq!(name(serde_json::json!({"marks": marks}), 0), "filled");
+        assert_eq!(name(serde_json::json!({"marks": marks}), 1), "edited");
+        assert_eq!(
+            name(serde_json::json!({"review": review(false)}), 0),
+            "reviewed"
+        );
+        assert_eq!(
+            name(serde_json::json!({"review": review(true)}), 0),
+            "flattened"
+        );
+        let both = serde_json::json!({"marks": marks, "review": review(false)});
+        assert_eq!(name(both, 0), "edited");
+    }
 }

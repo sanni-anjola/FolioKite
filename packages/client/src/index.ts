@@ -127,6 +127,17 @@ export type PageRef = { id: number; page: number; turns: number }
 export type Layout = { paper: 'original' | 'a4' | 'letter'; margin: number }
 export type ImageOptions = { format: 'png' | 'jpg'; dpi: number; quality: number }
 export type Report = (stage: string) => void
+/** Marks and comments on the latest version of a document. */
+export type Changes = { marks: PageMark[]; review?: Review }
+/** Versions of a document that build on each other, until people save a copy. */
+export interface StepTools {
+  /** Make marks and comments part of the file, so that other tools can work on it. */
+  apply(id: number, changes: Changes, progress: Report): Promise<Output>
+  /** Go on from the result of a tool. */
+  keep(id: number, result: number): Promise<void>
+  /** Go back to the first so many versions, or to the original with none. */
+  back(id: number, versions: number): Promise<void>
+}
 export interface PageTools {
   add(
     id: number,
@@ -256,14 +267,20 @@ export interface Client {
     sign(id: number, fingerprint: string, progress: Report): Promise<Saved | null>
   }
   comments?(id: number): Promise<PdfComment[]>
-  saveReview?(id: number, plan: Rotation, review: Review, progress: Report): Promise<Saved | null>
-  saveMarks?(id: number, plan: Rotation, marks: PageMark[], progress: Report): Promise<Saved | null>
+  /** Without them, a copy holds nothing but turned pages. */
+  steps?: StepTools
   saveForm?(id: number, changes: FormChanges, progress: Report): Promise<Saved | null>
   passwords?: {
     unlock(challenge: number, password: string): Promise<DocumentInfo | LockedFile>
     forget(challenge: number): Promise<void>
     lock(id: number): Promise<LockedFile>
-    protect(id: number, plan: Rotation, password: string, progress: Report): Promise<Saved | null>
+    protect(
+      id: number,
+      plan: Rotation,
+      changes: Changes,
+      password: string,
+      progress: Report,
+    ): Promise<Saved | null>
   }
   range?(id: number, offset: number, length: number): Promise<ArrayBuffer>
   outline?(id: number): Promise<OutlineItem[]>
@@ -283,7 +300,9 @@ export interface Client {
   save(
     id: number,
     plan: Rotation,
-    progress: (stage: string) => void,
+    changes: Changes,
+    progress: Report,
+    /** Save this result of a tool instead. It has every change in it. */
     resultId?: number,
   ): Promise<Saved | null>
   setDirty?(id: number, dirty: boolean): void

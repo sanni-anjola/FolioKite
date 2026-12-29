@@ -68,7 +68,29 @@ const original: Entry[] = []
 const units = (edit: ReviewEdit) =>
   edit.kind === 'ink' ? edit.points.length : edit.kind === 'markup' ? edit.lines.length * 4 : 1
 
-export function useReview(client: Client, id: number, go: (page: number) => void) {
+/** Everything about the drafts that undoing a later step has to bring back. */
+export type ReviewState = {
+  items: Entry[]
+  saved: Entry[]
+  history: Entry[][]
+  flatten: boolean
+  savedFlat: boolean
+}
+const nothing: ReviewState = {
+  items: original,
+  saved: original,
+  history: [],
+  flatten: false,
+  savedFlat: false,
+}
+
+export function useReview(
+  client: Client,
+  id: number,
+  /** The version of the file that comments are read from. */
+  version: number,
+  go: (page: number) => void,
+) {
   const [active, enable] = useState(false)
   const [tool, choose] = useState<Tool>('highlight')
   const [color, tint] = useState('Gold')
@@ -76,7 +98,6 @@ export function useReview(client: Client, id: number, go: (page: number) => void
   const [dialog, open] = useState<Entry>()
   const [items, set] = useState(original)
   const [saved, remember] = useState(original)
-  const [printId, print] = useState<number>()
   const [flatten, setFlatten] = useState(false)
   const [savedFlat, saveFlat] = useState(false)
   const [history, push] = useState<Entry[][]>([])
@@ -84,22 +105,28 @@ export function useReview(client: Client, id: number, go: (page: number) => void
   const [loading, status] = useState('')
   const [existing, found] = useState<PdfComment[]>([])
   const serial = useRef(0)
-  const started = useRef(false)
+  const started = useRef<number>(undefined)
   const load = () => {
-    if (started.current || !client.comments) return
-    started.current = true
+    if (started.current === version || !client.comments) return
+    started.current = version
     status('Looking for comments…')
     void client.comments(id).then(
       (list) => {
+        if (started.current !== version) return
         found(list)
         status('')
       },
       () => {
-        started.current = false
+        if (started.current !== version) return
+        started.current = undefined
         status('Couldn’t load existing comments.')
       },
     )
   }
+  // A tool can move comments, or make new ones part of the file.
+  useEffect(() => {
+    if (started.current !== undefined) load()
+  }, [version])
   const rows = useMemo(() => {
     const changes = new Map(items.map((item) => [item.id, item]))
     const result: Row[] = existing.map((c) => {
@@ -175,10 +202,18 @@ export function useReview(client: Client, id: number, go: (page: number) => void
     select(prev.at(-1)?.id ?? '')
     if (change) go(change.edit.page)
   }
-  const markSaved = (id?: number) => {
+  const markSaved = () => {
     remember(items)
     saveFlat(canFlatten && flatten)
-    print(id)
+  }
+  const restore = (state: ReviewState = nothing) => {
+    set(state.items)
+    remember(state.saved)
+    push(state.history)
+    setFlatten(state.flatten)
+    saveFlat(state.savedFlat)
+    select('')
+    warn('')
   }
   return {
     active,
@@ -187,18 +222,10 @@ export function useReview(client: Client, id: number, go: (page: number) => void
       enable(true)
       load()
     },
-    /** Go back to the original, for example after its comments went into a copy. */
-    reset: () => {
-      enable(false)
-      set(original)
-      remember(original)
-      push([])
-      select('')
-      warn('')
-      print(undefined)
-      setFlatten(false)
-      saveFlat(false)
-    },
+    state: (): ReviewState => ({ items, saved, history, flatten, savedFlat }),
+    restore,
+    /** Take all of them back. Undo brings them back again. */
+    clear: () => commit(original, ''),
     done: () => {
       enable(false)
       select('')
@@ -233,7 +260,6 @@ export function useReview(client: Client, id: number, go: (page: number) => void
     warn,
     has: !!items.length,
     dirty: items !== saved || (items.length > 0 && savedFlat !== (canFlatten && flatten)),
-    printId,
     markSaved,
     flatten: canFlatten && flatten,
     canFlatten,

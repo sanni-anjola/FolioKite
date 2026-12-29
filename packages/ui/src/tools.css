@@ -337,3 +337,16 @@ span.blackBox {
   outline: 2px solid var(--brand);
   outline-offset: 2px;
 }
+
+.resultInfo .goOn,
+.ocrPanel .goOn {
+  margin: 14px 0 12px;
+}
+.goOn ~ .secondary,
+.goOn ~ .primary {
+  margin: 0 0 10px;
+}
+.goOn ~ .secondary svg,
+.goOn ~ .primary svg {
+  width: 17px;
+}

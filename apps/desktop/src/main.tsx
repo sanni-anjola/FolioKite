@@ -53,10 +53,11 @@ const native: Client = {
     sign: (id, fingerprint, progress) => withProgress('sign_pdf', { id, fingerprint }, progress),
   },
   comments: (id) => invoke('pdf_comments', { id }),
-  saveReview: (id, plan, review, progress) =>
-    withProgress('save_review', { id, plan, review }, progress),
-  saveMarks: (id, plan, marks, progress) =>
-    withProgress('save_marks', { id, plan, marks }, progress),
+  steps: {
+    apply: (id, changes, progress) => withProgress('apply_changes', { id, changes }, progress),
+    keep: (id, result) => invoke('keep_result', { id, result }),
+    back: (id, versions) => invoke('undo_changes', { id, versions }),
+  },
   saveForm: (id, changes, progress) => withProgress('save_form', { id, changes }, progress),
   passwords: {
     async unlock(challenge, password) {
@@ -68,8 +69,8 @@ const native: Client = {
     },
     forget: (challenge) => invoke('forget_challenge', { challenge }),
     lock: (id) => invoke('lock_pdf', { id }),
-    protect: (id, plan, password, progress) =>
-      withProgress('protect_copy', { id, plan, password }, progress),
+    protect: (id, plan, changes, password, progress) =>
+      withProgress('protect_copy', { id, plan, changes, password }, progress),
   },
   pending: (clear = false) => invoke('pending_pdfs', { clear }),
   fullScreen: {
@@ -208,8 +209,8 @@ const native: Client = {
       void invoke('discard_result', { id })
     },
   },
-  save(id, plan, onStage, resultId) {
-    return withProgress('save_copy', { id, plan, resultId }, onStage)
+  save(id, plan, changes, onStage, resultId) {
+    return withProgress('save_copy', { id, plan, changes, resultId }, onStage)
   },
   setDirty(id, dirty) {
     void invoke('set_dirty', { id, dirty })

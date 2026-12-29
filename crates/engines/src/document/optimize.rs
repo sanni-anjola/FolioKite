@@ -9,7 +9,7 @@ use image::{
 };
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
-use std::{collections::HashSet, io::Cursor};
+use std::{collections::HashSet, io::Cursor, sync::Arc};
 
 pub(super) mod crop;
 pub(super) mod resize;
@@ -47,7 +47,7 @@ pub struct Estimate {
 }
 
 pub struct Prepared {
-    pub pdf: Document,
+    pub pdf: Arc<Document>,
     pub profile: Option<Profile>,
     pub limit: Option<u64>,
 }
@@ -598,15 +598,14 @@ impl Document {
         } else {
             NO_GAIN
         })?;
-        let mut pdf = Document::open(self.engine.clone(), path, cancel)?;
+        let pdf = self.version(path, workspace, cancel)?;
         if let Task::Resize { width, height } = task {
             resize::verify(&pdf.metadata(cancel)?, width, height)?;
         }
         self.unchanged()?;
         check(cancel)?;
-        pdf._workspace = Some(workspace);
         Ok(Prepared {
-            pdf,
+            pdf: pdf.into(),
             profile: (!layout).then_some(profile),
             limit,
         })

@@ -106,7 +106,7 @@ export const browser: Client = {
     single.addPage(page)
     return (await single.save()).slice().buffer
   },
-  async save(key, plan, progress) {
+  async save(key, plan, _, progress) {
     const { pdf, name, readOnly } = get(key)
     if (readOnly) throw Error()
     cancelled = false

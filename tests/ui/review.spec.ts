@@ -1,6 +1,6 @@
 import { test, expect, type Page } from '@playwright/test'
 import { readFileSync } from 'node:fs'
-import { flaws, look } from './controls'
+import { flaws, look, saveChanges, use } from './controls'
 
 const button = (page: Page, name: string) => page.getByRole('button', { name, exact: true })
 async function start(page: Page, large = false) {
@@ -51,8 +51,9 @@ async function start(page: Page, large = false) {
                   },
                 ]
               : []
-          if (cmd === 'save_review') {
-            host.saves.push(args.review)
+          if (cmd === 'save_copy') {
+            host.saves.push(args.changes.review)
+            ;(host.copies ??= []).push({ changes: args.changes, plan: args.plan })
             if (host.saves.length === 1) return null
             return { name: 'Registration-reviewed.pdf', bytes: 1000, printId: 42 }
           }
@@ -118,9 +119,9 @@ test('wrapped highlights, comments, rotation, ink and print from saved copy', as
   await page.keyboard.press('Control+z')
   await expect(page.locator('.commentList article')).toHaveCount(3)
   await button(page, 'Read').click()
-  await button(page, 'Save reviewed copy').click()
+  await saveChanges(page, 1)
   await expect(page.getByText('Unsaved', { exact: true })).toBeVisible()
-  await button(page, 'Save reviewed copy').click()
+  await saveChanges(page, 1)
   await expect(page.getByText('Copy saved', { exact: true })).toBeVisible()
   const [review, second] = await page.evaluate(() => (window as any).saves)
   expect(review).toEqual(second)
@@ -145,7 +146,7 @@ test('area marks on a large scan, keyboard navigation to previous notes and boun
   await expect(page.locator('.reviewArt')).toHaveCount(1)
   await page.getByLabel('Flatten new marks').check()
   if (process.env.M10_SHOTS) await page.screenshot({ path: 'tmp/m10/compact.png' })
-  await button(page, 'Save flattened copy').click()
+  await saveChanges(page, 1)
   expect(await page.evaluate(() => (window as any).saves[0].flatten)).toBe(true)
   await page.locator('.commentList').focus()
   await page.keyboard.press('ArrowDown')
@@ -158,7 +159,7 @@ test('area marks on a large scan, keyboard navigation to previous notes and boun
   await button(page, 'Previous comment').click()
   await expect(page.getByLabel('Page number')).toHaveValue('1')
   await expect(page.locator('.mat .reviewArt')).toHaveCount(1)
-  await button(page, 'Save reviewed copy').click()
+  await saveChanges(page, 1)
   const review = await page.evaluate(() => (window as any).saves[1])
   expect(review.flatten).toBe(false)
   expect(review.edits[1]).toEqual({ kind: 'update', page: 10000, text: 'Revised', index: 2 })
@@ -211,7 +212,7 @@ test('rotated text selection maps back to the same words after zooming and turni
   await page.getByLabel('Comment text').fill('Can we add the date here?')
   await button(page, 'Apply comment').click()
   if (process.env.M10_SHOTS) await page.screenshot({ path: 'tmp/m10/upright.png' })
-  await button(page, 'Save reviewed copy').click()
+  await saveChanges(page, 1)
   const result = await page.evaluate(() => (window as any).saves[0])
   expect(result.edits[0].lines[0][4]).toEqual(0)
   expect(result.edits[1].style).toEqual('strike')
@@ -231,38 +232,42 @@ test('choosing a tool never marks text that was already selected', async ({ page
   await expect(page.locator('.unsavedDot')).toHaveCount(0)
 })
 
-test('saved comments ask once before the next kind of edit, unsaved ones can be kept', async ({
-  page,
-}) => {
+test('comments, marks and turned pages go into one copy without a question', async ({ page }) => {
   await start(page)
+  page.on('dialog', () => {
+    throw Error('Nothing is lost, so nothing needs to be asked')
+  })
   await button(page, 'Area').click()
   await drag(page)
-  await expect(page.locator('.commentList article')).toHaveCount(1)
-  const asked: string[] = []
-  let answer = false
-  page.on('dialog', async (d) => {
-    asked.push(d.message())
-    await (answer ? d.accept() : d.dismiss())
-  })
+  await expect(page.locator('.reviewArt')).toHaveCount(1)
   await button(page, 'Fill & Sign').click()
-  await expect.poll(() => asked.length).toBe(1)
-  expect(asked[0]).toContain('not saved')
-  await expect(button(page, 'Comment')).toHaveAttribute('aria-pressed', 'true')
-  await expect(page.locator('.commentList article')).toHaveCount(1)
+  await button(page, 'Tick').click()
+  const mark = (await page.locator('.mat .markLayer').boundingBox())!
+  await page.mouse.click(mark.x + mark.width / 2, mark.y + mark.height / 3)
+  await expect(page.locator('.pageMark')).toHaveCount(1)
+  await expect(page.locator('.reviewArt')).toHaveCount(1)
+  await use(page, 'Rotate pages')
+  await button(page, 'Rotate right').click()
+  const sheet = (await page.locator('.mat .sheet').boundingBox())!
+  expect(sheet.width).toBeGreaterThan(sheet.height)
+  await expect(page.locator('.pageMark')).toHaveCount(1)
   // The first save is canceled by the test bridge.
-  await button(page, 'Save reviewed copy').click()
-  await button(page, 'Save reviewed copy').click()
+  await saveChanges(page, 3)
+  await expect(page.getByText('Unsaved', { exact: true })).toBeVisible()
+  await saveChanges(page, 3)
   await expect(page.getByText('Copy saved', { exact: true })).toBeVisible()
-  answer = true
-  await button(page, 'Fill & Sign').click()
-  await expect(button(page, 'Fill & Sign')).toHaveAttribute('aria-pressed', 'true')
-  expect(asked).toHaveLength(2)
-  expect(asked[1]).toContain('in the copy you saved')
-  await expect(button(page, 'Save a copy')).toBeVisible()
-  await expect(button(page, 'Save reviewed copy')).toHaveCount(0)
+  const saved = await page.evaluate(() => (window as any).copies.at(-1))
+  expect(saved.changes.review.edits).toHaveLength(1)
+  expect(saved.changes.marks).toMatchObject([{ kind: 'tick', turns: 0 }])
+  expect(saved.plan.overrides).toEqual({ 1: 1 })
+  // Everything can still be changed, and then it needs saving again.
+  await page.getByRole('button', { name: /^Comment/ }).click()
+  await button(page, 'Delete annotation').click()
+  await expect(button(page, 'Save 2 changes')).toBeVisible()
+  await expect(button(page, 'Print')).toBeDisabled()
 })
 
-test('letters choose a comment tool and never put filled-in marks at risk', async ({ page }) => {
+test('letters choose a comment tool, also with filled-in marks on the page', async ({ page }) => {
   await start(page)
   await button(page, 'Read').click()
   await page.keyboard.press('u')
@@ -275,16 +280,9 @@ test('letters choose a comment tool and never put filled-in marks at risk', asyn
   const mark = (await page.locator('.mat .markLayer').boundingBox())!
   await page.mouse.click(mark.x + mark.width / 2, mark.y + mark.height / 3)
   await expect(page.locator('.pageMark')).toHaveCount(1)
-  let asked = 0
-  page.on('dialog', (d) => {
-    asked++
-    void d.dismiss()
-  })
   await page.keyboard.press('h')
-  await expect(page.getByText(/Save your changes first/)).toBeVisible()
-  await expect(button(page, 'Fill & Sign')).toHaveAttribute('aria-pressed', 'true')
+  await expect(button(page, 'Highlight')).toHaveAttribute('aria-pressed', 'true')
   await expect(page.locator('.pageMark')).toHaveCount(1)
-  expect(asked).toBe(0)
 })
 
 for (const theme of ['light', 'dark'])
@@ -302,7 +300,6 @@ for (const theme of ['light', 'dark'])
     await page.getByRole('button', { name: 'Show comments', exact: true }).click()
     await expect(page.locator('.commentList article')).toHaveCount(1)
     await expect(button(page, 'Underline')).toHaveCount(0)
-    page.once('dialog', (d) => void d.accept())
     await button(page, 'Fill & Sign').click()
     await expect(button(page, 'Tick')).toBeVisible()
     await page.waitForTimeout(250)

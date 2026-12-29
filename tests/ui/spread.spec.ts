@@ -1,7 +1,7 @@
 import { test, expect, type Page } from '@playwright/test'
 import { readFileSync } from 'node:fs'
 import widgets from '../../crates/engines/tests/data/application.json' with { type: 'json' }
-import { look } from './controls'
+import { look, saveChanges } from './controls'
 
 const button = (page: Page, name: string) => page.getByRole('button', { name, exact: true })
 /** Open a six-page document, or a two-page form, in a desktop-like bridge. */
@@ -34,8 +34,9 @@ async function start(page: Page, form = false) {
             ]
           if (cmd === 'read_range')
             return bytes.slice(args.offset, args.offset + args.length).buffer
-          if (cmd === 'save_review' || cmd === 'save_marks' || cmd === 'save_form') {
-            host.saves.push(args.review?.edits ?? args.marks ?? args.changes)
+          if (cmd === 'save_copy' || cmd === 'save_form') {
+            const { review, marks } = args.changes
+            host.saves.push(review?.edits ?? marks ?? args.changes)
             return { name: 'Copy.pdf', bytes: 1000, printId: 2 }
           }
           if (['set_dirty', 'close_pdf'].includes(cmd)) return
@@ -85,7 +86,7 @@ for (const [columns, target] of [
     await page.mouse.up()
     await expect(sheet(page, target).locator('.reviewArt polyline')).toHaveCount(1)
     expect(await place(page)).toEqual(before)
-    await button(page, 'Save reviewed copy').click()
+    await saveChanges(page, 1)
     await expect(page.getByText('Copy saved', { exact: true })).toBeVisible()
     const edits = await saved(page)
     expect(edits.map((e: any) => [e.kind, e.page])).toEqual([
@@ -110,8 +111,8 @@ for (const [columns, target] of [
     await page.keyboard.press('Enter')
     await expect(sheet(page, target).locator('.pageMark')).toHaveCount(1)
     expect(await place(page)).toEqual(before)
-    await button(page, 'Save filled copy').click()
-    await expect(page.getByText(/1 mark · Copy saved/)).toBeVisible()
+    await saveChanges(page, 1)
+    await expect(page.getByText('Copy saved', { exact: true })).toBeVisible()
     expect((await saved(page)).map((m: any) => [m.text, m.page])).toEqual([['Zoë', target]])
   })
 }

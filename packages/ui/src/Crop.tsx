@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type PointerEvent } from 'react'
 import { Shrink } from 'lucide-react'
 import type { Edges, Output, PageBox, Reader, Task } from '@foliokite/client'
 import { coordinates } from './Review'
+import { doneText } from './Changes'
 import { ToolPanel, useSpan, type Span } from './ToolPanel'
 
 // Clockwise from the left, as in the engine.
@@ -188,6 +189,7 @@ export function CropPanel({
   output?: Output
   saved: boolean
   save: () => void
+  next: () => void
   reset: () => void
   close: () => void
 }) {
@@ -239,8 +241,9 @@ export function CropPanel({
   return (
     <ToolPanel
       title="Crop pages"
+      done={doneText('crop')}
       {...panel}
-      result={<p>Switch between Original and Result to check the edges of each page.</p>}
+      result={<p>Switch between Before and After to check the edges of each page.</p>}
     >
       <p>Drag the frame on the page to choose what stays visible.</p>
       {picker}
