@@ -125,7 +125,7 @@ jobs:
             set +e
             engine=$(find /usr/lib/FolioKite -name signatures -type f)
             echo "Libraries that this system does not have:"
-            find "$(dirname "$engine")" -type f -name "*.so*" -exec ldd {} + 2>&1 | grep "not found" | sort -u
+            find "$(dirname "$engine")" -type f -name "*.so*" -exec env LD_LIBRARY_PATH="$(dirname "$engine")/_internal" ldd {} + 2>&1 | grep "not found" | sort -u
             "$engine" check < /dev/null
             "$engine" verify /sample/alpine.pdf < /dev/null
             exit 1'

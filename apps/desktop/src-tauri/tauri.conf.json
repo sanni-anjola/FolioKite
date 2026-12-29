@@ -68,7 +68,8 @@
           "libgtk-3-0t64 | libgtk-3-0",
           "qpdf (>= 11.7)",
           "tesseract-ocr (>= 5)",
-          "tesseract-ocr-eng"
+          "tesseract-ocr-eng",
+          "tzdata"
         ]
       }
     },
