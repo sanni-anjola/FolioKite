@@ -1,3 +1,5 @@
+mod common;
+
 use foliokite_core::rotation::Rotation;
 use foliokite_engines::document::{
     Document,
@@ -279,12 +281,11 @@ fn protect_large() {
 #[test]
 #[cfg(unix)]
 fn engine_receives_credentials_only_by_pipe() {
-    use std::os::unix::fs::PermissionsExt;
     let dir = tempfile::tempdir().unwrap();
     let wrapper = dir.path().join("qpdf-audit");
     // Intercept the actual child argument vector before running qpdf. Never
     // print argv or stdin, even if a future regression puts a secret in it.
-    fs::write(
+    common::program(
         &wrapper,
         r#"#!/bin/sh
 for arg in "$@"; do
@@ -294,9 +295,7 @@ for arg in "$@"; do
 done
 exec "${QPDF:-qpdf}" "$@"
 "#,
-    )
-    .unwrap();
-    fs::set_permissions(&wrapper, fs::Permissions::from_mode(0o700)).unwrap();
+    );
     let flag = AtomicBool::new(false);
     let doc = Document::sample(wrapper.clone(), SAMPLE, &flag).unwrap();
     let dest = dir.path().join("sealed.pdf");
