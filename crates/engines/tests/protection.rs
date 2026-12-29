@@ -1,6 +1,7 @@
 use foliokite_core::rotation::Rotation;
 use foliokite_engines::document::{
     Document,
+    changes::Changes,
     protection::{PASSWORD_REQUIRED, Password, WRONG_PASSWORD},
 };
 use std::{
@@ -69,6 +70,65 @@ print('PDFium verified',len(doc),'pages')
         .write_all(SYNTHETIC.as_bytes())
         .unwrap();
     assert!(child.wait().unwrap().success());
+}
+
+#[test]
+fn a_protected_copy_has_comments_marks_and_turned_pages() {
+    let dir = tempfile::tempdir().unwrap();
+    let source = dir.path().join("notes.pdf");
+    fs::write(&source, SAMPLE).unwrap();
+    let cancel = AtomicBool::new(false);
+    let doc = Document::open(engine(), source.clone(), &cancel).unwrap();
+    let changes: Changes = serde_json::from_value(serde_json::json!({
+        "marks": [{"page": 1, "turns": 0, "kind": "tick", "x": 60, "y": 60, "width": 20, "height": 20}],
+        "review": {"flatten": false, "edits": [
+            {"page": 1, "kind": "note", "at": [90, 90], "color": [255, 190, 20], "text": "Check this"}
+        ]},
+    }))
+    .unwrap();
+    let plan = Rotation {
+        all: 0,
+        overrides: [(6, 1)].into(),
+    };
+    // The same two steps as in the app: write the changes, then lock them.
+    let changed = doc.apply(&changes, &plan, &cancel, |_| {}).unwrap().pdf;
+    let out = dir.path().join("protected.pdf");
+    changed
+        .protect(
+            &Rotation::default(),
+            secret(SYNTHETIC),
+            &out,
+            &cancel,
+            |_| {},
+        )
+        .unwrap();
+    assert_eq!(fs::read(&source).unwrap(), SAMPLE);
+    assert_eq!(
+        Document::open_reader(engine(), out.clone(), &cancel)
+            .err()
+            .unwrap(),
+        PASSWORD_REQUIRED
+    );
+    let file = unlock(&out, SYNTHETIC).unwrap();
+    assert_eq!(file.pages, 6);
+    // One page as plain text, unlocked if it has to be.
+    let page = |file: &Document, page| {
+        let part = dir.path().join("part.pdf");
+        fs::write(&part, file.preview(page, &cancel).unwrap()).unwrap();
+        let plain = Command::new(engine())
+            .args(["--qdf", "--object-streams=disable"])
+            .args([part.as_os_str(), "-".as_ref()])
+            .output()
+            .unwrap();
+        assert!(plain.status.success());
+        String::from_utf8_lossy(&plain.stdout).into_owned()
+    };
+    // The tick and the picture of the note are the only drawings added.
+    let drawings = |text: &str| text.matches("/Subtype /Form").count();
+    let first = page(&file, 1);
+    assert_eq!(drawings(&first), drawings(&page(&doc, 1)) + 2);
+    assert_eq!(first.matches("/Subtype /Text").count(), 1);
+    assert!(page(&file, 6).contains("/Rotate 90"));
 }
 
 #[test]

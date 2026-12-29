@@ -413,9 +413,9 @@ pub(super) async fn export_pages(
         let _ = progress.send("Writing and checking PDF".into());
         let bytes = organize::assemble(&inputs, &groups[0], &dest, &cancel)?;
         Ok(Some(format!(
-            "Saved {} · {} bytes",
+            "Saved {} · {}",
             dest.file_name().unwrap_or_default().to_string_lossy(),
-            bytes
+            size(bytes)
         )))
     })
     .await;
@@ -526,9 +526,25 @@ pub(super) async fn image_page(
     Ok(Response::new(bytes))
 }
 
+/// A file size the way the rest of the app shows it.
+fn size(bytes: u64) -> String {
+    let (unit, name) = match bytes {
+        1_000_000_000.. => (1e9, "GB"),
+        1_000_000.. => (1e6, "MB"),
+        _ => (1e3, "KB"),
+    };
+    let amount = format!("{:.1}", bytes as f64 / unit);
+    format!("{} {name}", amount.trim_end_matches(".0"))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn sizes_read_like_in_the_rest_of_the_app() {
+        let sizes = [188_770, 12_000, 2_450_000, 3_000_000_000].map(size);
+        assert_eq!(sizes, ["188.8 KB", "12 KB", "2.5 MB", "3 GB"]);
+    }
     #[test]
     fn password_prompt_is_bound_to_the_file_and_exposes_only_display_fields() {
         let path = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../public/alpine.pdf");
