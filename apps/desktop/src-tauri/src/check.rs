@@ -13,12 +13,17 @@ pub(super) struct Report {
     arch: &'static str,
     pdf: bool,
     ocr: bool,
+    signatures: bool,
     cache: bool,
 }
 
 fn sample(binary: PathBuf) -> Result<Document> {
     let flag = AtomicBool::new(false);
-    let doc = Document::sample(binary, include_bytes!("../../public/alpine.pdf"), &flag)?;
+    let doc = Document::sample(
+        binary.clone(),
+        include_bytes!("../../public/alpine.pdf"),
+        &flag,
+    )?;
     if doc.pages != 6 || !doc.preview(6, &flag)?.starts_with(b"%PDF-") {
         return Err("Sample verification failed.".into());
     }
@@ -32,6 +37,65 @@ fn sample(binary: PathBuf) -> Result<Document> {
         &flag,
         |_| {},
     )?;
+    // Exercise the packaged engine and its UTF-8 input pipe on every OS.
+    let protected = dir.path().join("Protected check.pdf");
+    let sample_pass = || Password::new("FolioKite test · 雪".to_owned());
+    doc.protect(
+        &Rotation::default(),
+        sample_pass()?,
+        &protected,
+        &flag,
+        |_| {},
+    )?;
+    let reopened =
+        Document::open_with_password(binary.clone(), protected, Some(sample_pass()?), &flag)?;
+    if reopened.pages != doc.pages
+        || reopened.editable().is_ok()
+        || !reopened.preview(6, &flag)?.starts_with(b"%PDF-")
+    {
+        return Err("Password verification failed.".into());
+    }
+    let input = dir.path().join("Form check.pdf");
+    std::fs::write(
+        &input,
+        include_bytes!("../../../../crates/engines/tests/data/application.pdf"),
+    )
+    .map_err(|_| "Couldn’t prepare the form check.")?;
+    let form = Document::open_reader(binary.clone(), input, &flag)?;
+    form.fill_form(
+        &forms::Changes::from([
+            ("Full name".into(), vec!["Zoë".into()]),
+            ("Agreement".into(), vec!["/Yes".into()]),
+        ]),
+        &dir.path().join("Filled check.pdf"),
+        &flag,
+        |_| {},
+    )?;
+    let marks=serde_json::from_value::<Vec<Mark>>(serde_json::json!([
+        {"page":1,"turns":0,"kind":"text","text":"Zoë","x":32,"y":44,"width":32,"height":18},
+        {"page":2,"turns":0,"kind":"ink","strokes":[[[0.1,0.2],[0.8,0.7]]],"x":30,"y":42,"width":72,"height":24}
+    ])).map_err(|_|"Invalid mark sample.")?;
+    doc.mark_copy(
+        &marks,
+        &Rotation::default(),
+        &dir.path().join("Marks check.pdf"),
+        &flag,
+        |_| {},
+    )?;
+    let review: Review = serde_json::from_value(serde_json::json!({"flatten":false,"edits":[
+    {"page":1,"kind":"note","at":[42,40],"color":[255,210,40],"text":"Check ✓"}
+    ]}))
+    .map_err(|_| "Invalid review sample.")?;
+    let reviewed = dir.path().join("Review check.pdf");
+    doc.review_copy(&review, &Rotation::default(), &reviewed, &flag, |_| {})?;
+    let copy = Document::open_reader(binary, reviewed, &flag)?;
+    if !copy
+        .comments(&flag)?
+        .iter()
+        .any(|c| c.editable && c.text == "Check ✓")
+    {
+        return Err("Comment verification failed.".into());
+    }
     Ok(doc)
 }
 
@@ -59,7 +123,13 @@ pub(super) fn check(app: &AppHandle) -> Report {
             .and_then(|e| english(d, e))
             .unwrap_or(false)
     });
+    let signatures = doc.as_ref().is_ok_and(|d| {
+        signatures::worker(app)
+            .and_then(|path| d.verify_signatures(&path, None, &AtomicBool::new(false)))
+            .is_ok()
+    });
     Report {
+        signatures,
         version: env!("CARGO_PKG_VERSION"),
         platform: std::env::consts::OS,
         arch: std::env::consts::ARCH,
@@ -71,7 +141,7 @@ pub(super) fn check(app: &AppHandle) -> Report {
 
 impl Report {
     pub fn passed(&self) -> bool {
-        self.pdf && self.ocr && self.cache
+        self.pdf && self.ocr && self.cache && self.signatures
     }
 }
 
@@ -80,4 +150,12 @@ pub(super) async fn check_installation(app: AppHandle) -> Result<Report> {
     tauri::async_runtime::spawn_blocking(move || check(&app))
         .await
         .map_err(|_| "Installation check failed.".into())
+}
+
+#[test]
+fn desktop_pdf_self_check() {
+    let binary = std::env::var_os("QPDF")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| "qpdf".into());
+    sample(binary).unwrap();
 }

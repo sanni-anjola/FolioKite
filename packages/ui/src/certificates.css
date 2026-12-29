@@ -1,0 +1,118 @@
+.certificates {
+  width: min(510px, 94%);
+  max-height: 90vh;
+  overflow: auto;
+  color: var(--ink);
+  font-size: 14px;
+  line-height: 1.55;
+  overflow-wrap: anywhere;
+}
+.certificates h2,
+.certificates h3,
+.certBusy,
+.certFile,
+.certActions {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+}
+.certificates h2 svg,
+.certificates h3 svg {
+  color: var(--brand);
+}
+.certificates h3 {
+  font-size: 16px;
+  margin: 17px 0 0;
+}
+.certFile {
+  background: var(--accent);
+  border-radius: 8px;
+  justify-content: space-between;
+  font-size: 13px;
+  color: var(--brand);
+  padding: 10px 12px;
+  font-weight: 600;
+}
+.certFile span {
+  white-space: nowrap;
+}
+.certBusy {
+  padding: 24px 0 6px;
+}
+.certBusy button {
+  margin-left: auto;
+}
+.certificates p {
+  color: var(--muted);
+  margin: 12px 0;
+}
+.certificates article {
+  border: 1px solid var(--line);
+  border-radius: 13px;
+  padding: 14px 16px;
+  margin: 12px 0;
+}
+.certificates article h3 {
+  margin: 0;
+}
+.certificates article small {
+  color: var(--muted);
+  padding-left: 28px;
+}
+.certificates dl {
+  display: grid;
+  grid-template-columns: 112px 1fr;
+  gap: 7px 10px;
+  font-size: 13px;
+  margin: 14px 0;
+}
+.certificates dt {
+  color: var(--muted);
+}
+.certificates dd {
+  margin: 0;
+  font-weight: 550;
+  min-width: 0;
+}
+.certificates summary {
+  cursor: pointer;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--brand);
+}
+.certificates code {
+  font-size: 12px;
+}
+.certificates label {
+  display: block;
+  margin: 18px 0 10px;
+  font-weight: 600;
+}
+.certificates select {
+  display: block;
+  width: 100%;
+  margin-top: 5px;
+  font: inherit;
+  background: var(--bg);
+  color: var(--ink);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: 9px;
+}
+.certActions {
+  justify-content: flex-end;
+  margin-top: 18px;
+}
+.certActions .primary {
+  padding: 0 15px;
+  height: 38px;
+  font-size: 14px;
+}
+.certificates .warning h3 svg,
+.certificates [role='alert'] {
+  color: #a63626;
+}
+[data-theme='dark'] .certificates .warning h3 svg,
+[data-theme='dark'] .certificates [role='alert'] {
+  color: #ffb49a;
+}

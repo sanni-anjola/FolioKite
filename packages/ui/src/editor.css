@@ -1,0 +1,678 @@
+/* The frame around a document: header, side panels, floating tools and view. */
+.editorHeader.readerHeader {
+  height: 60px;
+  padding: 0 14px;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto minmax(max-content, 1fr);
+  align-items: center;
+  gap: clamp(8px, 1.25vw, 16px);
+}
+.docTitle,
+.headerTools,
+.modeSwitch,
+.modeSwitch button,
+.viewBar,
+.viewBar .percent,
+.pageEntry,
+.viewZoom,
+.viewZoom label,
+.viewChoice,
+.viewActions,
+.resultBar {
+  display: flex;
+  align-items: center;
+}
+.docTitle {
+  gap: 8px;
+  min-width: 0;
+}
+.homeButton {
+  flex: none;
+  width: 40px;
+  height: 40px;
+  border-radius: 10px;
+}
+.homeButton:hover:not(:disabled) {
+  background: var(--accent);
+}
+.homeButton .logo {
+  width: 30px;
+  height: 31px;
+}
+.docTitle .filename {
+  margin: 0;
+}
+.docTitle .filename strong {
+  font-size: 14px;
+}
+.docTitle .filename small {
+  font-size: 12px;
+  margin-top: 2px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.docTitle .filename .markStatus {
+  margin: 2px 0 0;
+  color: var(--ink);
+  font-weight: 550;
+}
+.unsavedDot {
+  width: 8px;
+  height: 8px;
+  flex: none;
+  border-radius: 50%;
+  background: #e07a3c;
+}
+.closeFile {
+  flex: none;
+  width: 30px;
+  height: 30px;
+  padding: 0;
+  color: var(--muted);
+}
+.closeFile svg {
+  width: 16px;
+}
+.pagesTitle {
+  font-size: 15px;
+  font-weight: 650;
+  letter-spacing: -0.2px;
+}
+.modeSwitch {
+  gap: 2px;
+  padding: 4px;
+  border-radius: 13px;
+  background: var(--stage);
+}
+.modeSwitch button {
+  height: 36px;
+  padding: 0 clamp(7px, 1.15vw, 15px);
+  border-radius: 10px;
+  gap: 6px;
+  font-size: 14px;
+  font-weight: 600;
+  white-space: nowrap;
+  color: var(--muted);
+}
+.modeSwitch button:hover:not([aria-disabled], [aria-pressed='true'], :disabled) {
+  color: var(--ink);
+}
+.modeSwitch button[aria-pressed='true'] {
+  background: var(--raised);
+  color: var(--brand);
+  box-shadow: 0 1px 4px #1623232b;
+}
+.modeSwitch button[aria-disabled] {
+  cursor: default;
+}
+.modeSwitch .lucide {
+  width: 14px;
+  height: 14px;
+}
+.headerTools {
+  justify-content: flex-end;
+  gap: 4px;
+}
+.headerTools .utilities {
+  gap: 4px;
+}
+.headerTools .divider,
+.headerTools .shortcutBtn span {
+  display: none;
+}
+.headerTools .icon,
+.headerTools .shortcutBtn {
+  width: 40px;
+  height: 40px;
+  padding: 0;
+  border-radius: 10px;
+  color: var(--muted);
+}
+.headerTools .icon[aria-pressed='true'],
+.headerTools .icon:hover:not(:disabled) {
+  color: var(--brand);
+  background: var(--accent);
+}
+.headerTools .primary {
+  margin-left: 6px;
+  gap: 4px;
+  padding: 0 16px;
+  white-space: nowrap;
+  flex: none;
+}
+.headerTools .primary.quiet,
+[data-theme='dark'] .headerTools .primary.quiet {
+  background: var(--stage);
+  color: var(--ink);
+  box-shadow: none;
+}
+.headerTools .primary.quiet:hover:not(:disabled) {
+  background: var(--accent);
+  color: var(--brand);
+}
+[data-theme='dark'] .headerTools .primary:not(.quiet) {
+  background: #94ddc3;
+  color: #0d2a22;
+}
+
+.rail {
+  width: 56px;
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  padding-top: 12px;
+  background: var(--panel);
+  border-right: 1px solid var(--line);
+}
+.rail .icon {
+  position: relative;
+  width: 40px;
+  height: 40px;
+  padding: 0;
+  border-radius: 10px;
+  color: var(--muted);
+}
+.rail .icon[aria-pressed='true'] {
+  background: var(--accent);
+  color: var(--brand);
+}
+.rail small {
+  position: absolute;
+  right: 1px;
+  top: 1px;
+  min-width: 16px;
+  padding: 0 4px;
+  border-radius: 8px;
+  background: var(--brand);
+  color: var(--panel);
+  font-size: 10.5px;
+  font-weight: 700;
+  line-height: 16px;
+}
+.readingWorkspace aside {
+  width: 248px;
+}
+.readingWorkspace aside h2 {
+  font-size: 15px;
+  font-weight: 650;
+}
+.readingWorkspace .work {
+  position: relative;
+}
+.toolPanel {
+  display: contents;
+}
+.toolPanel[hidden] {
+  display: none;
+}
+
+/* The page area holds the tools and controls that float above the page. */
+.stageArea {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  display: flex;
+}
+.stageArea .stage {
+  height: 100%;
+}
+.dock {
+  position: absolute;
+  z-index: 2;
+  left: 14px;
+  top: 16px;
+  width: 78px;
+  max-height: calc(100% - 32px);
+  overflow-y: auto;
+  scrollbar-width: none;
+  padding: 6px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  border-radius: 16px;
+  border: 1px solid var(--line);
+  background: var(--panel);
+  box-shadow: 0 8px 26px #12281f1f;
+}
+/* Give the dock its own column, so that it never covers the page. */
+.docked .stage {
+  margin-left: 96px;
+}
+.dock > button {
+  flex: none;
+  flex-direction: column;
+  gap: 4px;
+  height: 52px;
+  border-radius: 11px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--muted);
+}
+.dock > button:hover:not(:disabled) {
+  background: var(--stage);
+  color: var(--ink);
+}
+.dock > button[aria-pressed='true'] {
+  background: var(--accent);
+  color: var(--brand);
+}
+.swatches {
+  flex: none;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  padding: 4px 0;
+  margin: 3px 0;
+  border-block: 1px solid var(--line);
+}
+.swatch {
+  height: 28px;
+  border-radius: 8px;
+}
+.swatch i {
+  width: 17px;
+  height: 17px;
+  border-radius: 50%;
+  border: 1px solid #0002;
+}
+.swatch[aria-pressed='true'] i {
+  outline: 2px solid var(--ink);
+  outline-offset: 2px;
+}
+
+.viewDock {
+  position: absolute;
+  z-index: 3;
+  left: 50%;
+  bottom: 16px;
+  transform: translateX(-50%);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 12px;
+  max-width: calc(100% - 16px);
+  /* Let the page behind the space around the controls take the clicks. */
+  pointer-events: none;
+}
+.docked .viewDock {
+  left: calc(50% + 48px);
+  max-width: calc(100% - 104px);
+}
+.viewDock > * {
+  pointer-events: auto;
+}
+.viewBar {
+  height: 48px;
+  padding: 0 6px;
+  gap: 2px;
+  border-radius: 15px;
+  border: 1px solid var(--line);
+  background: var(--panel);
+  box-shadow: 0 8px 26px #12281f24;
+  font-size: 14px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+.viewBar .icon {
+  height: 38px;
+  padding: 0;
+  border-radius: 10px;
+}
+.viewBar .divider {
+  margin: 0 6px;
+  flex: none;
+}
+.viewBar .percent {
+  gap: 5px;
+  height: 36px;
+  min-width: 66px;
+  padding: 0 8px;
+  border-radius: 10px;
+}
+.viewBar .percent .lucide {
+  width: 14px;
+  height: 14px;
+  color: var(--muted);
+}
+.viewBar .percent:hover,
+.viewBar .percent[aria-expanded='true'] {
+  background: var(--accent);
+  color: var(--brand);
+}
+.viewBar .toolBtn {
+  color: var(--brand);
+  font-size: 14px;
+}
+.pageEntry {
+  gap: 5px;
+  font-variant-numeric: tabular-nums;
+}
+.pageEntry input,
+.viewZoom label input {
+  height: 30px;
+  min-width: 30px;
+  padding: 0 3px;
+  border: 1px solid transparent;
+  border-radius: 7px;
+  background: none;
+  color: var(--ink);
+  text-align: right;
+  box-sizing: content-box;
+}
+.pageEntry input:hover,
+.pageEntry input:focus,
+.viewZoom label input:hover,
+.viewZoom label input:focus {
+  border-color: var(--field);
+}
+.nextField {
+  height: 36px;
+  margin-left: 8px;
+  padding: 0 14px;
+  border-radius: 10px;
+  background: var(--accent);
+  color: var(--brand);
+  font-weight: 650;
+}
+
+.viewMenu {
+  width: 400px;
+  max-width: 100%;
+  max-height: calc(100vh - 150px);
+  overflow: auto;
+  padding: 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  border-radius: 20px;
+  border: 1px solid var(--line);
+  background: var(--panel);
+  box-shadow: 0 18px 50px #0b241e33;
+  font-size: 14px;
+}
+.viewMenu:focus {
+  outline: none;
+}
+.viewZoom {
+  gap: 12px;
+}
+.viewZoom input[type='range'] {
+  flex: 1;
+  min-width: 0;
+  height: 24px;
+  margin: 0;
+  accent-color: var(--brand);
+}
+.viewZoom label {
+  font-weight: 650;
+  font-size: 15px;
+}
+.viewZoom label input {
+  width: 3ch;
+}
+.viewTiles {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+}
+.viewTiles.four {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+}
+.viewTiles button {
+  flex-direction: column;
+  gap: 5px;
+  height: 62px;
+  border-radius: 12px;
+  border: 1px solid var(--line);
+  font-size: 12.5px;
+  font-weight: 600;
+}
+.viewTiles button:hover {
+  border-color: var(--brand);
+}
+.viewTiles button[aria-pressed='true'] {
+  border-color: var(--brand);
+  background: var(--accent);
+  color: var(--brand);
+}
+.viewTiles b {
+  height: 19px;
+  font-size: 15px;
+  line-height: 19px;
+}
+.viewChoice {
+  justify-content: space-between;
+  gap: 12px;
+  font-weight: 600;
+}
+.viewChoice .scope {
+  margin: 0;
+}
+.viewChoice .scope button[aria-pressed='true'] {
+  background: var(--raised);
+}
+.viewActions {
+  gap: 8px;
+}
+.viewActions button {
+  flex: 1;
+  height: 42px;
+  border-radius: 12px;
+  background: var(--stage);
+  font-weight: 600;
+}
+.viewActions button:hover,
+.viewActions button:last-child {
+  background: var(--accent);
+  color: var(--brand);
+}
+
+.toolsPage {
+  position: absolute;
+  inset: 0;
+  z-index: 4;
+  overflow: auto;
+  padding: 32px clamp(16px, 3vw, 40px) 40px;
+  background: var(--stage);
+  font-size: 14px;
+}
+.toolsPage > * {
+  max-width: 1120px;
+  margin-inline: auto;
+}
+.toolsHead {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  margin-bottom: 24px;
+}
+.toolsHead h1 {
+  font-size: 27px;
+  letter-spacing: -0.8px;
+}
+.toolsHead label {
+  flex: 0 1 320px;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  height: 44px;
+  padding: 0 14px;
+  border: 1px solid var(--field);
+  border-radius: 12px;
+  background: var(--panel);
+  color: var(--muted);
+}
+.toolsHead label:focus-within {
+  border-color: var(--brand);
+  box-shadow: 0 0 0 3px var(--accent);
+}
+.toolsHead input:focus-visible {
+  outline: none;
+}
+.toolsHead input {
+  flex: 1;
+  min-width: 0;
+  border: 0;
+  outline: 0;
+  background: none;
+  color: var(--ink);
+}
+.toolGroups {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(236px, 100%), 1fr));
+  gap: 16px;
+  align-items: start;
+}
+.toolGroups section {
+  padding: 18px 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: 18px;
+  background: var(--panel);
+}
+.toolGroups h2 {
+  margin: 0 10px 8px;
+  font-size: 15px;
+  font-weight: 650;
+}
+.toolGroups button {
+  width: 100%;
+  justify-content: flex-start;
+  gap: 12px;
+  padding: 9px 10px;
+  border-radius: 11px;
+  text-align: left;
+}
+.toolGroups button:hover:not(:disabled) {
+  background: var(--accent);
+}
+.toolGroups button:disabled {
+  opacity: 0.6;
+}
+.toolGroups i {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 38px;
+  height: 38px;
+  border-radius: 10px;
+  background: var(--accent);
+  color: var(--brand);
+}
+.toolGroups strong,
+.toolGroups small {
+  display: block;
+}
+.toolGroups strong {
+  font-weight: 650;
+}
+.toolGroups small {
+  margin-top: 2px;
+  font-size: 12.5px;
+  line-height: 1.4;
+  color: var(--muted);
+}
+/* Among several pages, show which one the buttons turn. */
+.pickPage .mat .sheet {
+  outline: 3px solid var(--brand);
+  outline-offset: 3px;
+}
+.pickPage .pageSlot {
+  cursor: pointer;
+}
+.resultBar {
+  flex: none;
+  justify-content: center;
+  height: 46px;
+  background: var(--panel);
+  border-bottom: 1px solid var(--line);
+}
+.resultBar .scope {
+  margin: 0;
+}
+
+@media (max-width: 1180px) {
+  .headerTools .saveKind {
+    /* Off screen, but still part of the button's name. */
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+}
+@media (max-width: 960px) {
+  .editorHeader.readerHeader {
+    padding: 0 10px;
+    gap: 8px;
+  }
+  .headerTools {
+    gap: 0;
+  }
+  .headerTools .icon {
+    width: 36px;
+  }
+  .headerTools .shortcutBtn {
+    display: none;
+  }
+  .headerTools .primary {
+    padding: 0 12px;
+    font-size: 13px;
+  }
+  .modeSwitch button {
+    font-size: 13px;
+    height: 34px;
+  }
+  .docTitle {
+    gap: 4px;
+  }
+  .rail {
+    width: 48px;
+  }
+  .rail .icon {
+    width: 36px;
+    height: 36px;
+  }
+  .readingWorkspace aside {
+    width: 216px;
+  }
+  .dock {
+    left: 6px;
+    top: 8px;
+    width: 66px;
+    padding: 4px;
+    max-height: calc(100% - 16px);
+  }
+  .dock > button {
+    height: 44px;
+    gap: 2px;
+    font-size: 11px;
+  }
+  .docked .stage {
+    margin-left: 74px;
+  }
+  .docked .viewDock {
+    left: calc(50% + 37px);
+    max-width: calc(100% - 82px);
+  }
+  .viewBar .divider {
+    margin: 0 2px;
+  }
+}
+@media (max-height: 700px) {
+  .dock > button {
+    height: 44px;
+    gap: 2px;
+  }
+  .viewMenu {
+    gap: 11px;
+    padding: 14px;
+  }
+  .viewTiles button {
+    height: 52px;
+    gap: 3px;
+  }
+}

@@ -1,0 +1,314 @@
+.readerMode {
+  --page: #ffffff;
+  --text: #1b2a27;
+  --quiet: #5b6b66;
+  --rule: #dfe6e1;
+  --bar: #f4f7f4;
+  --strong: #146451;
+  position: absolute;
+  inset: 0;
+  z-index: 12;
+  display: flex;
+  flex-direction: column;
+  background: var(--page);
+  color: var(--text);
+}
+.readerMode[data-paper='sepia'] {
+  --page: #f7eedb;
+  --text: #3a2f20;
+  --quiet: #6f6047;
+  --rule: #e2d4b7;
+  --bar: #efe3c9;
+  --strong: #7a4a16;
+}
+.readerMode[data-paper='night'] {
+  color-scheme: dark;
+  --page: #161e1d;
+  --text: #dce9e2;
+  --quiet: #a3b8b0;
+  --rule: #2f403b;
+  --bar: #1f2c29;
+  --strong: #94ddc3;
+}
+.readerMode > header {
+  flex: none;
+  color: var(--text);
+  background: none;
+  border: none;
+  height: 60px;
+  padding: 0 18px;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+  align-items: center;
+  gap: 16px;
+}
+.readerMode > header > :first-child {
+  justify-self: start;
+  padding-left: 8px;
+}
+.readerMode > header > :last-child {
+  justify-self: end;
+}
+.readerPlace {
+  text-align: center;
+  line-height: 1.35;
+  min-width: 0;
+}
+.readerPlace strong {
+  display: block;
+  font-size: 13px;
+  max-width: 34vw;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.readerPlace small {
+  font-size: 12px;
+  color: var(--quiet);
+}
+.readerMode :is(.toolBtn, .icon, .readerLook button):hover:not(:disabled) {
+  background: var(--rule);
+  color: var(--text);
+}
+/* The paper has its own colors, whatever the app uses. */
+.readerMode button {
+  color: var(--text);
+}
+.readerMode .toolBtn {
+  white-space: nowrap;
+}
+.readerScroll {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  /* Pages above change their height while they load. The view follows them
+     itself, because not every system does. */
+  overflow-anchor: none;
+  overscroll-behavior: contain;
+  position: relative;
+  outline: none;
+}
+.readerScroll article {
+  max-width: 34em;
+  margin: 0 auto;
+  padding: 24px 32px 160px 56px;
+  line-height: 1.66;
+  overflow-wrap: break-word;
+}
+.readerScroll article.wide {
+  max-width: 44em;
+}
+.readerScroll article.serif {
+  font-family: 'Iowan Old Style', Charter, Georgia, 'Noto Serif', serif;
+}
+.readerMode section {
+  position: relative;
+  min-height: 3em;
+}
+.readerMode section.unread {
+  min-height: 60vh;
+  /* Thousands of pages can wait at once. Skip those out of sight. */
+  content-visibility: auto;
+  contain-intrinsic-size: auto 60vh;
+}
+.nothingToRead {
+  flex: none;
+  margin: 0 auto 8px;
+  padding: 9px 16px;
+  border-radius: 10px;
+  background: var(--bar);
+  border: 1px solid var(--rule);
+  font-size: 13px;
+}
+.readerMode .pageMark {
+  position: absolute;
+  left: -44px;
+  top: 0.35em;
+  min-width: 30px;
+  height: 24px;
+  padding: 0 6px;
+  border-radius: 7px;
+  font:
+    600 12px 'DM Sans Variable',
+    sans-serif;
+  color: var(--quiet);
+  outline: none;
+  background: none;
+  touch-action: auto;
+}
+.readerMode .pageMark:hover {
+  background: var(--rule);
+  outline: none;
+}
+.readerMode .pageMark:focus-visible {
+  outline: 2px solid var(--strong);
+}
+.readerMode section p {
+  margin: 0 0 1.05em;
+}
+.readerMode section .point {
+  padding-left: 1.4em;
+  text-indent: -1.1em;
+  margin-bottom: 0.55em;
+}
+.readerMode :is(h2, h3, h4) {
+  margin: 1.3em 0 0.5em;
+  line-height: 1.22;
+  letter-spacing: -0.02em;
+  text-wrap: balance;
+}
+.readerMode section:first-child > :is(h2, h3, h4):nth-child(2) {
+  margin-top: 0;
+}
+.readerMode h2 {
+  font-size: 1.9em;
+}
+.readerMode h3 {
+  font-size: 1.42em;
+}
+.readerMode h4 {
+  font-size: 1.14em;
+}
+.readerMode figure {
+  margin: 1.6em 0;
+}
+.readerMode figure img {
+  display: block;
+  max-width: 100%;
+  margin: 0 auto;
+  border-radius: 8px;
+}
+[data-paper='sepia'] .printed img {
+  mix-blend-mode: multiply;
+}
+[data-paper='night'] .printed img {
+  filter: invert(0.9) hue-rotate(180deg);
+}
+.readerMode .aside,
+.readerMode .waiting {
+  font:
+    14px 'DM Sans Variable',
+    sans-serif;
+  color: var(--quiet);
+}
+.readerMode .waiting {
+  padding-top: 24vh;
+  text-align: center;
+}
+.readerMode .textLink {
+  margin-left: 8px;
+  color: var(--strong);
+}
+.spoken {
+  color: inherit;
+  background: color-mix(in srgb, var(--strong) 24%, transparent);
+  border-radius: 4px;
+  box-decoration-break: clone;
+  -webkit-box-decoration-break: clone;
+}
+.readerLook,
+.player {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  background: var(--bar);
+  border: 1px solid var(--rule);
+  border-radius: 14px;
+}
+.readerLook {
+  position: absolute;
+  left: 50%;
+  bottom: 18px;
+  translate: -50% 0;
+  height: 52px;
+  padding: 0 10px;
+  box-shadow: 0 8px 30px #0b1a1626;
+}
+.readerLook button {
+  height: 36px;
+  min-width: 36px;
+  padding: 0 10px;
+  border-radius: 9px;
+  font-size: 13px;
+  font-weight: 600;
+}
+.readerLook .icon,
+.readerLook .swatch {
+  padding: 0;
+}
+.readerLook .small {
+  scale: 0.72;
+}
+.readerLook .divider {
+  height: 22px;
+  margin: 0 6px;
+  background: var(--rule);
+}
+.swatch i {
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  border: 1px solid #7d918a;
+  background: #fff;
+}
+.swatch[data-color='sepia'] i {
+  background: #efdcb4;
+}
+.swatch[data-color='night'] i {
+  background: #161e1d;
+}
+.swatch[aria-pressed='true'] i {
+  outline: 2px solid var(--strong);
+  outline-offset: 2px;
+}
+.player {
+  height: 42px;
+  padding: 0 5px;
+  min-width: 0;
+}
+.player .icon {
+  flex: none;
+  width: 32px;
+  height: 32px;
+  padding: 0;
+}
+.player .play {
+  background: var(--strong);
+  color: var(--page);
+}
+.player .play:hover:not(:disabled) {
+  background: var(--strong);
+  color: var(--page);
+  opacity: 0.88;
+}
+.player svg {
+  width: 16px;
+}
+.player select {
+  height: 30px;
+  border: none;
+  border-radius: 7px;
+  background: none;
+  color: inherit;
+  font:
+    600 12px 'DM Sans Variable',
+    sans-serif;
+  min-width: 0;
+}
+.player select:last-of-type {
+  max-width: clamp(70px, 12vw, 170px);
+}
+.readerMode select option {
+  color: #1b2a27;
+  background: #fff;
+}
+@media (max-width: 900px) {
+  .readerPlace strong {
+    display: none;
+  }
+  .readerMode > header {
+    grid-template-columns: auto auto 1fr;
+    padding: 0 10px;
+    gap: 8px;
+  }
+}

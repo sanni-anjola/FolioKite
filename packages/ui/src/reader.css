@@ -1,0 +1,323 @@
+.readNotice,
+.rotationBar,
+.pendingFiles {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  flex: none;
+  font-size: 13px;
+  background: var(--panel);
+  border-bottom: 1px solid var(--line);
+  padding: 6px 20px;
+}
+.readNotice,
+.pendingFiles {
+  background: var(--accent);
+  color: var(--brand);
+  font-weight: 600;
+  padding-block: 9px;
+}
+.pendingFiles {
+  padding-block: 3px;
+}
+.pendingFiles .toolBtn {
+  text-decoration: underline;
+}
+.rotationBar strong {
+  margin-right: 5px;
+  font-weight: 650;
+}
+.rotationBar .icon {
+  width: 32px;
+  height: 32px;
+}
+.readerPrint input,
+.readerPrint select {
+  background: var(--bg);
+  color: var(--ink);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  font: inherit;
+  padding: 8px 10px;
+}
+.readNotice .toolBtn {
+  height: 26px;
+  padding: 0 8px;
+  flex: none;
+  text-decoration: underline;
+}
+.readNotice .icon {
+  width: 26px;
+  height: 26px;
+  padding: 0;
+  flex: none;
+}
+.readNotice .icon svg {
+  width: 15px;
+}
+.readingWorkspace .thumb[aria-current='page'] {
+  background: var(--accent);
+}
+.readingWorkspace .thumb {
+  width: 150px;
+  height: 148px;
+  margin-top: 8px;
+  gap: 1px;
+  font-size: 12px;
+}
+.readingWorkspace .thumb .paper {
+  height: 122px;
+}
+.outlineList {
+  height: calc(100% - 48px);
+  overflow: auto;
+  padding: 10px 6px;
+  font-size: 13px;
+}
+.outlineList p {
+  display: grid;
+  justify-items: center;
+  gap: 10px;
+  text-align: center;
+  padding: 24px 12px;
+  color: var(--muted);
+}
+.outlineList button {
+  width: 100%;
+  text-align: left;
+  justify-content: space-between;
+  padding: 9px 10px;
+  border-radius: 6px;
+}
+.outlineList span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.outlineList button:hover {
+  background: var(--accent);
+}
+.readingWorkspace .stage {
+  /* A scroll bar that comes and goes would change the width pages fit into. */
+  overflow-y: scroll;
+  scroll-padding: 24px 24px 88px;
+  overflow-anchor: none;
+  overscroll-behavior: contain;
+}
+.readingWorkspace .stage:focus-visible {
+  outline-offset: -3px;
+}
+.pageTrack {
+  position: relative;
+  min-width: 100%;
+}
+.pageTrack .pageSlot {
+  position: absolute;
+}
+.pageSlot .sheet {
+  box-shadow:
+    0 6px 22px #12281f17,
+    0 1px 3px #12281f22;
+  overflow: hidden;
+}
+.pageSlot canvas {
+  pointer-events: none;
+}
+/* Page colors are a filter over the picture of the page. Text selection,
+   search hits and the file itself stay as they are. */
+[data-paper='sepia'] .sheet::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: #f3e2c1;
+  mix-blend-mode: multiply;
+  pointer-events: none;
+}
+[data-paper='night'] .sheet {
+  background: #171717;
+}
+[data-paper='night'] .sheet > canvas {
+  filter: invert(0.91) hue-rotate(180deg);
+}
+.pictures {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  translate: -50% -50%;
+  pointer-events: none;
+}
+/* Undo the night filter over photos: 1 / 0.82 is the contrast it took away. */
+.pictures span {
+  position: absolute;
+  -webkit-backdrop-filter: invert(1) hue-rotate(180deg) contrast(1.22);
+  backdrop-filter: invert(1) hue-rotate(180deg) contrast(1.22);
+}
+.overlayFrame {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  translate: -50% -50%;
+  overflow: hidden;
+}
+.pageLayers,
+.textLayer {
+  position: absolute;
+  left: 0;
+  top: 0;
+  transform-origin: top left;
+  overflow: hidden;
+  color-scheme: light;
+}
+.textLayer {
+  --scale-round-x: 1px;
+  --scale-round-y: 1px;
+  --min-font-size: 1;
+  --text-scale-factor: calc(var(--total-scale-factor) * var(--min-font-size));
+  --min-font-size-inv: calc(1 / var(--min-font-size));
+  line-height: 1;
+  text-align: initial;
+  forced-color-adjust: none;
+  -webkit-text-size-adjust: none;
+  text-size-adjust: none;
+}
+.textLayer[data-main-rotation='90'] {
+  transform: rotate(90deg) translateY(-100%);
+}
+.textLayer[data-main-rotation='180'] {
+  transform: rotate(180deg) translate(-100%, -100%);
+}
+.textLayer[data-main-rotation='270'] {
+  transform: rotate(270deg) translateX(-100%);
+}
+.textLayer :is(span, br) {
+  position: absolute;
+  cursor: text;
+  white-space: pre;
+  color: transparent;
+  transform-origin: 0 0;
+  user-select: text;
+  -webkit-user-select: text;
+}
+.textLayer span {
+  --font-height: 0;
+  --scale-x: 1;
+  --rotate: 0deg;
+  font-size: calc(var(--text-scale-factor) * var(--font-height));
+  transform: rotate(var(--rotate)) scaleX(var(--scale-x)) scale(var(--min-font-size-inv));
+}
+.textLayer .markedContent {
+  display: contents;
+}
+.textLayer mark {
+  color: transparent;
+  background: #ffdd448c;
+}
+.textLayer .currentHit {
+  background: #ff9838aa;
+  outline: 1px solid #ca6612;
+}
+.textLayer ::selection {
+  background: #259fcd50;
+  color: transparent;
+}
+.pdfLink {
+  position: absolute;
+  cursor: pointer;
+}
+.pdfLink:hover,
+.pdfLink:focus-visible {
+  background: #2ec7a82b;
+  box-shadow: inset 0 0 0 1px #188169;
+}
+.readerPrint {
+  padding: 22px;
+  font-size: 14px;
+}
+.readerPrint label {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin: 12px 0;
+  gap: 8px;
+}
+.readerPrint select {
+  width: 52%;
+}
+.readerPrint input,
+.readerPrint .primary {
+  width: 100%;
+}
+.readerPrint small {
+  display: block;
+  color: var(--muted);
+  margin: 14px 0;
+}
+.readerPrint [role='alert'] {
+  color: var(--ink);
+  margin: 12px 0;
+}
+.printSheets {
+  display: none;
+}
+@media print {
+  html,
+  body,
+  #root,
+  .shell,
+  .contents {
+    display: block !important;
+    overflow: visible !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    height: auto !important;
+    font-size: 0 !important;
+    line-height: 0 !important;
+    background: white !important;
+  }
+  .shell > :not(.contents),
+  .contents > :not(.contents, .printSheets),
+  dialog,
+  dialog::backdrop {
+    display: none !important;
+  }
+  .printSheets {
+    display: block !important;
+    width: 100%;
+  }
+  .printSheets > div {
+    height: calc(100vh - 1px);
+    width: 100%;
+    display: grid;
+    place-items: center;
+    page-break-inside: avoid;
+    overflow: hidden;
+  }
+  .printSheets > div + div {
+    page-break-before: always;
+    break-before: page;
+  }
+  .printSheets canvas {
+    display: block;
+  }
+  .printSheets.fit canvas {
+    width: 100% !important;
+    height: calc(100vh - 1px) !important;
+    object-fit: contain;
+  }
+}
+.switchDocument p {
+  margin: 12px 0 22px;
+  line-height: 1.55;
+  font-size: 14px;
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}
+.switchDocument .row {
+  justify-content: flex-end;
+  gap: 6px;
+}
+.switchDocument .primary {
+  padding: 10px 14px;
+  font-size: 14px;
+}

@@ -47,7 +47,13 @@ jobs:
           Invoke-WebRequest https://raw.githubusercontent.com/tesseract-ocr/tessdata_fast/4.1.0/eng.traineddata -OutFile $data -MaximumRetryCount 5 -RetryIntervalSec 5
           if ((Get-FileHash $data -Algorithm SHA256).Hash -ne '7d4322bd2a7749724879683fc3912cb542f19906c83bcc1a52132556427170b2') { throw "Unexpected English OCR data" }
       - run: pnpm install --frozen-lockfile
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: pnpm setup:signatures
       - run: node scripts/engine.mjs
+      - if: runner.os != 'Windows'
+        run: scripts/signatures/.venv/bin/python tests/m11/validate.py
       - run: pnpm typecheck
       - if: runner.os == 'Linux'
         run: pnpm lint
@@ -58,10 +64,6 @@ jobs:
         run: |
           pnpm exec playwright install --with-deps chromium
           pnpm test
-      - if: runner.os != 'Windows'
-        uses: actions/setup-python@v5
-        with:
-          python-version: '3.12'
       - name: Verify searchable scans with independent PDF readers
         if: runner.os != 'Windows'
         run: |

@@ -47,6 +47,7 @@ for (const scheme of ['light', 'dark'] as const) {
               version: '0.1.0',
               pdf: true,
               ocr,
+              signatures: true,
               cache: true,
               privatePath: 'secret.pdf',
             }
@@ -71,7 +72,7 @@ for (const scheme of ['light', 'dark'] as const) {
     await expect(page.getByText(/Other PDF tools/)).toBeVisible()
     await expect(page.getByRole('dialog')).toBeVisible()
     await button('Recheck').click()
-    await expect(page.getByText('Ready', { exact: true })).toHaveCount(3)
+    await expect(page.getByText('Ready', { exact: true })).toHaveCount(4)
     await page.getByText('View diagnostic report').click()
     await expect(page.getByLabel('Diagnostic report')).not.toHaveValue(/secret.pdf/)
     await audit(page)
@@ -83,10 +84,26 @@ for (const scheme of ['light', 'dark'] as const) {
     if (process.env.M5_GUIDE && scheme === 'light')
       await page.screenshot({ path: 'docs/images/editor.png' })
     await audit(page)
+    await page.locator('.percent').click()
+    await button('Two pages').click()
+    await audit(page)
+    await button('Tools').click()
+    await audit(page)
     await button('OCR').click()
     await audit(page)
     await button('Close OCR').click()
-    await button('Organize').click()
+    await button('Contents').click()
+    await button('Find').click()
+    await audit(page)
+    await button('Close search').click()
+    for (const mode of ['Comment', 'Fill & Sign']) {
+      const tab = button(mode)
+      if (!(await tab.count())) continue
+      await tab.click()
+      await expect(tab).toHaveAttribute('aria-pressed', 'true')
+      await audit(page)
+    }
+    await button('Pages').click()
     await expect(page.locator('.pageGrid canvas').last()).toHaveCSS('opacity', '1')
     await audit(page)
     expect(external).toEqual([])

@@ -9,12 +9,83 @@ pub(super) struct Info {
     pages: u32,
     image: bool,
     repaired: bool,
+    #[serde(rename = "readOnly")]
+    read_only: Option<&'static str>,
+    reader: bool,
+    fields: Option<Vec<forms::Widget>>,
+    permissions: Option<Permissions>,
+}
+
+const TOO_MANY: &str = "Close a tab before you open more files.";
+
+// Only a token and display name cross the bridge. Never accept a path
+// from the password dialog, and bind retries to the selected revision.
+#[derive(Clone, Serialize)]
+pub(super) struct Challenge {
+    challenge: u64,
+    name: String,
+    retry: bool,
+    #[serde(skip)]
+    path: PathBuf,
+    #[serde(skip)]
+    bytes: u64,
+    #[serde(skip)]
+    modified: std::time::SystemTime,
+}
+
+impl Challenge {
+    fn new(path: PathBuf, challenge: u64) -> Result<Self> {
+        let meta = path.metadata().map_err(|_| "This PDF is unavailable.")?;
+        let modified = meta
+            .modified()
+            .map_err(|_| "Can't check the file's modification time.")?;
+        let name = path
+            .file_name()
+            .unwrap_or_default()
+            .to_string_lossy()
+            .to_string();
+        Ok(Self {
+            challenge,
+            name,
+            retry: false,
+            path,
+            bytes: meta.len(),
+            modified,
+        })
+    }
+    fn check(&self) -> Result<()> {
+        if self
+            .path
+            .metadata()
+            .is_ok_and(|m| m.len() == self.bytes && m.modified().ok() == Some(self.modified))
+        {
+            Ok(())
+        } else {
+            Err("The selected PDF changed. Reopen it before entering its password.".into())
+        }
+    }
+}
+enum Selection {
+    Ready(Vec<Document>),
+    Locked(PathBuf),
+    Open(u64),
+}
+#[derive(Serialize)]
+#[serde(untagged)]
+pub(super) enum OpenReply {
+    Ready(Vec<Info>),
+    Locked(Challenge),
+    /// The file is open already, in the tab with this ID.
+    Open {
+        open: u64,
+    },
 }
 
 impl Session {
     fn inputs(&self, id: u64) -> Result<Inputs> {
         let primary = self.get(id)?;
-        let mut files = self.extras.lock().unwrap().clone();
+        primary.editable()?;
+        let mut files = self.docs.added(id);
         files.insert(id, primary);
         Ok(files)
     }
@@ -27,24 +98,37 @@ pub(super) async fn open_pdf(
     source: String,
     append: Option<u64>,
     layout: Option<Layout>,
+    recent: Option<u64>,
     progress: Channel<String>,
-) -> Result<Vec<Info>> {
+) -> Result<OpenReply> {
     if let Some(id) = append {
-        session.get(id)?;
+        session.get(id)?.editable()?;
+    } else if session.docs.full() {
+        return Err(TOO_MANY.into());
     }
     let binary = engine(&app)?;
     let cancel = session.begin()?;
-    let paths = std::mem::take(&mut *session.dropped.lock().unwrap());
-    let result = tauri::async_runtime::spawn_blocking(move || -> Result<Vec<Document>> {
+    session.locked.lock().unwrap().take();
+    let paths = match source.as_str() {
+        "system" => session.inbox.take().into_iter().collect(),
+        "drop" => std::mem::take(&mut *session.dropped.lock().unwrap()),
+        _ => vec![],
+    };
+    let result = tauri::async_runtime::spawn_blocking(move || -> Result<Selection> {
         let paths = match source.as_str() {
             "sample" => {
-                return Ok(vec![Document::sample(
+                return Ok(Selection::Ready(vec![Document::sample(
                     binary,
                     include_bytes!("../../public/alpine.pdf"),
                     &cancel,
-                )?]);
+                )?]));
             }
-            "drop" => paths,
+            "drop" | "system" => paths,
+            // The window names a file by its key. Only this app knows the path.
+            "recent" => vec![
+                app.state::<library::Library>()
+                    .path(recent.ok_or("Choose a file.")?)?,
+            ],
             "picker" | "images" | "merge" => {
                 let picker = app.dialog().file();
                 let picker = match source.as_str() {
@@ -64,12 +148,38 @@ pub(super) async fn open_pdf(
         let mut docs = Vec::new();
         for (i, file) in paths.iter().enumerate() {
             let _ = progress.send(format!("Opening file {} of {}", i + 1, paths.len()));
-            let doc = Document::import(
-                binary.clone(),
-                file.clone(),
-                layout.unwrap_or_default(),
-                &cancel,
-            )
+            let single = append.is_none()
+                && paths.len() == 1
+                && source != "merge"
+                && file
+                    .extension()
+                    .is_some_and(|s| s.eq_ignore_ascii_case("pdf"));
+            if single
+                && let Ok(path) = dunce::canonicalize(file)
+                && let Some(id) = app
+                    .state::<Session>()
+                    .docs
+                    .whose(|d| d.location() == Some(&path) && d.fingerprint().is_ok())
+            {
+                return Ok(Selection::Open(id));
+            }
+            let doc = if single {
+                match Document::open_reader(binary.clone(), file.clone(), &cancel) {
+                    Err(e) if e == PASSWORD_REQUIRED => {
+                        return Ok(Selection::Locked(
+                            dunce::canonicalize(file).map_err(|_| "This PDF is unavailable.")?,
+                        ));
+                    }
+                    other => other,
+                }
+            } else {
+                Document::import(
+                    binary.clone(),
+                    file.clone(),
+                    layout.unwrap_or_default(),
+                    &cancel,
+                )
+            }
             .map_err(|e| {
                 if e == "Cancelled" {
                     e
@@ -82,7 +192,7 @@ pub(super) async fn open_pdf(
             })?;
             docs.push(doc);
         }
-        Ok(docs)
+        Ok(Selection::Ready(docs))
     })
     .await;
     let mut job = session.job.lock().unwrap();
@@ -91,15 +201,22 @@ pub(super) async fn open_pdf(
     if flag.load(Ordering::Relaxed) {
         return Err("Cancelled".into());
     }
-    if docs.is_empty() {
-        return Ok(vec![]);
+    match docs {
+        Selection::Locked(path) => challenge_for(&session, path).map(OpenReply::Locked),
+        Selection::Open(open) => Ok(OpenReply::Open { open }),
+        Selection::Ready(docs) => install(&session, docs, append),
     }
+}
+
+fn install(session: &Session, docs: Vec<Document>, append: Option<u64>) -> Result<OpenReply> {
+    if docs.is_empty() {
+        return Ok(OpenReply::Ready(vec![]));
+    }
+    let mut owner = append;
     if let Some(id) = append {
-        session.get(id)?;
-    } else {
-        session.result.lock().unwrap().take();
-        session.extras.lock().unwrap().clear();
-        session.dirty.store(false, Ordering::Relaxed);
+        session.get(id)?.editable()?;
+    } else if session.docs.full() {
+        return Err(TOO_MANY.into());
     }
     let mut info = vec![];
     for d in docs {
@@ -111,21 +228,100 @@ pub(super) async fn open_pdf(
             pages: d.pages,
             image: d.is_image(),
             repaired: d.repaired,
+            read_only: d.read_only,
+            reader: !d.is_image(),
+            fields: d.form.as_ref().map(|form| form.widgets().to_vec()),
+            permissions: d.permissions,
         });
-        if append.is_none() && info.len() == 1 {
-            *session.pdf.lock().unwrap() = Some((id, Arc::new(d)));
-        } else {
-            session.extras.lock().unwrap().insert(id, Arc::new(d));
+        match owner {
+            Some(owner) => session.docs.add(owner, [(id, Arc::new(d))]),
+            None => {
+                session.docs.open(id, Arc::new(d));
+                owner = Some(id);
+            }
         }
     }
-    Ok(info)
+    Ok(OpenReply::Ready(info))
+}
+
+fn challenge_for(session: &Session, path: PathBuf) -> Result<Challenge> {
+    let prompt = Challenge::new(path, session.next.fetch_add(1, Ordering::Relaxed))?;
+    *session.locked.lock().unwrap() = Some(prompt.clone());
+    Ok(prompt)
+}
+
+#[tauri::command]
+pub(super) fn forget_challenge(session: State<Session>, challenge: u64) {
+    let mut slot = session.locked.lock().unwrap();
+    if slot.as_ref().is_some_and(|c| c.challenge == challenge) {
+        slot.take();
+    }
+}
+
+#[tauri::command]
+pub(super) fn lock_pdf(
+    session: State<Session>,
+    library: State<library::Library>,
+    id: u64,
+) -> Result<Challenge> {
+    let job = session.job.lock().unwrap();
+    if job.is_some() {
+        return Err("Finish the current job before locking.".into());
+    }
+    // Drop the reader even if the source was changed, removed or ejected.
+    let path = session.get(id)?.lock_path();
+    close_pdf(session.clone(), library, id);
+    challenge_for(&session, path?)
+}
+
+#[tauri::command]
+pub(super) async fn unlock_pdf(
+    app: AppHandle,
+    session: State<'_, Session>,
+    challenge: u64,
+    password: Password,
+) -> Result<OpenReply> {
+    let engine = engine(&app)?;
+    let mut pending = session
+        .locked
+        .lock()
+        .unwrap()
+        .as_ref()
+        .filter(|c| c.challenge == challenge)
+        .cloned()
+        .ok_or("This password request expired.")?;
+    let cancel = session.begin()?;
+    let selected = pending.clone();
+    let result = tauri::async_runtime::spawn_blocking(move || {
+        selected.check()?;
+        let doc =
+            Document::open_with_password(engine, selected.path.clone(), Some(password), &cancel)?;
+        selected.check()?;
+        Ok(doc)
+    })
+    .await;
+    let mut job = session.job.lock().unwrap();
+    let flag = job.take().unwrap();
+    let mut slot = session.locked.lock().unwrap();
+    if flag.load(Ordering::Relaxed) || !slot.as_ref().is_some_and(|c| c.challenge == challenge) {
+        return Err("Cancelled".into());
+    }
+    match result.map_err(|_| "Couldn’t open this PDF.")? {
+        Err(e) if e == WRONG_PASSWORD => {
+            pending.retry = true;
+            Ok(OpenReply::Locked(pending))
+        }
+        Err(e) => Err(e),
+        Ok(doc) => {
+            slot.take();
+            install(&session, vec![doc], None)
+        }
+    }
 }
 
 #[tauri::command]
 pub(super) fn release_added(session: State<Session>, id: u64) {
-    if session.get(id).is_ok() {
-        session.extras.lock().unwrap().clear();
-    }
+    session.docs.release_added(id);
 }
 
 #[tauri::command]
@@ -156,9 +352,9 @@ pub(super) async fn layout_images(
     }
     session.get(id)?;
     if let Some(doc) = updated.remove(&id) {
-        *session.pdf.lock().unwrap() = Some((id, doc));
+        session.docs.replace(id, doc);
     }
-    session.extras.lock().unwrap().extend(updated);
+    session.docs.add(id, updated);
     Ok(())
 }
 
@@ -313,9 +509,7 @@ pub(super) async fn image_page(
     id: u64,
     number: u32,
 ) -> Result<Response> {
-    let doc = session
-        .get(id)
-        .or_else(|e| session.extras.lock().unwrap().get(&id).cloned().ok_or(e))?;
+    let doc = session.docs.find(id).ok_or("This document has closed.")?;
     let flag = session
         .job
         .lock()
@@ -329,4 +523,21 @@ pub(super) async fn image_page(
         .await
         .map_err(|_| "Failed to load page.")??;
     Ok(Response::new(bytes))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn password_prompt_is_bound_to_the_file_and_exposes_only_display_fields() {
+        let path = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../public/alpine.pdf");
+        let mut prompt = Challenge::new(path, 41).unwrap();
+        prompt.check().unwrap();
+        assert_eq!(
+            serde_json::to_value(&prompt).unwrap(),
+            serde_json::json!({"challenge":41,"name":"alpine.pdf","retry":false})
+        );
+        prompt.bytes += 1;
+        assert!(prompt.check().is_err());
+    }
 }

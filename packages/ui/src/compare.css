@@ -1,0 +1,275 @@
+.compareView {
+  position: absolute;
+  inset: 0;
+  z-index: 12;
+  display: flex;
+  flex-direction: column;
+  background: var(--stage);
+  outline: none;
+}
+.compareView > header {
+  height: 60px;
+  padding: 0 18px;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+}
+.compareView > header > :first-child {
+  justify-self: start;
+  padding-left: 8px;
+}
+.compareSteps,
+.compareRight,
+.compareTurn {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+.compareRight {
+  justify-self: end;
+}
+.compareSteps span {
+  margin-right: 8px;
+  font-size: 14px;
+  font-weight: 650;
+}
+.comparePick {
+  width: min(520px, calc(100% - 48px));
+  margin: 9vh auto 0;
+  overflow: auto;
+  padding: 4px 4px 32px;
+}
+.comparePick h1 {
+  font-size: 28px;
+  letter-spacing: -0.03em;
+}
+.comparePick > p {
+  margin: 8px 0 22px;
+  color: var(--muted);
+}
+.comparePick > button {
+  display: flex;
+  width: 100%;
+  justify-content: flex-start;
+  text-align: left;
+  gap: 14px;
+  padding: 14px 18px;
+  margin-bottom: 10px;
+  border-radius: 14px;
+  border: 1px solid var(--line);
+  background: var(--panel);
+}
+.comparePick > button:hover:not(:disabled) {
+  border-color: var(--brand);
+}
+.comparePick > button svg {
+  flex: none;
+  color: var(--brand);
+}
+.comparePick span {
+  min-width: 0;
+}
+.comparePick strong {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.comparePick small {
+  color: var(--muted);
+}
+.compareBody {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  display: grid;
+  grid-template-columns: 290px minmax(0, 1fr) minmax(0, 1fr);
+}
+.compareBody aside {
+  width: auto;
+  min-height: 0;
+  overflow: auto;
+  padding: 14px;
+  background: var(--panel);
+  border-right: 1px solid var(--line);
+  font-size: 13px;
+}
+.compareBody aside > :is(p, small) {
+  display: block;
+  margin: 0 4px 14px;
+  color: var(--muted);
+  line-height: 1.5;
+}
+.compareBody .compareStage {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.compareStage svg {
+  width: 16px;
+}
+.compareSame strong {
+  display: block;
+  color: var(--ink);
+  font-size: 15px;
+}
+.compareBody ol {
+  list-style: none;
+  margin: 0 0 14px;
+  padding: 0;
+}
+.compareBody li button {
+  --mark: #b06a00;
+  display: block;
+  width: 100%;
+  text-align: left;
+  padding: 10px 12px;
+  margin-bottom: 6px;
+  border-radius: 10px;
+  border: 1px solid var(--line);
+  border-left: 3px solid var(--mark);
+}
+.compareView [data-kind='added'] {
+  --mark: #128a5e;
+}
+.compareView [data-kind='removed'] {
+  --mark: #d0402f;
+}
+.compareView [data-kind='changed'] {
+  --mark: #d98b00;
+}
+.compareView [data-kind='picture'] {
+  --mark: #4a6fd0;
+}
+.compareBody li button:hover,
+.compareBody li [aria-current] {
+  background: var(--accent);
+}
+.compareBody li [aria-current] {
+  border-color: var(--mark);
+}
+.compareBody li .row {
+  margin-bottom: 3px;
+}
+.compareBody li :is(small, .quiet) {
+  color: var(--muted);
+}
+.compareBody li .quiet {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.compareBody li .quiet svg {
+  width: 14px;
+}
+.compareBody :is(del, ins) {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+  line-height: 1.45;
+}
+.compareBody del {
+  color: var(--muted);
+}
+.compareBody ins {
+  text-decoration: none;
+}
+.comparePane {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+}
+.comparePane + .comparePane {
+  border-left: 1px solid var(--line);
+}
+.comparePane > header {
+  height: 42px;
+  padding: 0 16px;
+  gap: 8px;
+  justify-content: flex-start;
+  font-size: 13px;
+}
+.comparePane > header svg {
+  flex: none;
+  width: 16px;
+  color: var(--brand);
+}
+.comparePane > header strong {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.comparePane > header small {
+  margin-left: auto;
+  flex: none;
+  color: var(--muted);
+}
+.compareScroll {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  padding: 16px 16px 84px;
+}
+.comparePage {
+  position: relative;
+  min-height: 200px;
+  background: #fff;
+  box-shadow: 0 2px 14px #0b1a161f;
+}
+.comparePage.loading {
+  opacity: 0.5;
+}
+.comparePage canvas {
+  display: block;
+  width: 100%;
+}
+.difference {
+  position: absolute;
+  background: color-mix(in srgb, var(--mark) 24%, transparent);
+  border-radius: 2px;
+  cursor: pointer;
+  mix-blend-mode: multiply;
+}
+.difference[data-kind='picture'] {
+  background: none;
+  mix-blend-mode: normal;
+  box-shadow: 0 0 0 2px var(--mark);
+}
+.difference.gap {
+  background: var(--mark);
+}
+.difference[data-chosen] {
+  box-shadow: 0 0 0 2px var(--mark);
+}
+.difference[data-kind='picture'][data-chosen] {
+  background: color-mix(in srgb, var(--mark) 16%, transparent);
+  box-shadow: 0 0 0 3px var(--mark);
+}
+.compareTurn {
+  position: absolute;
+  left: calc(290px + (100% - 290px) / 2);
+  bottom: 18px;
+  translate: -50% 0;
+  height: 46px;
+  padding: 0 8px;
+  border-radius: 14px;
+  background: var(--panel);
+  border: 1px solid var(--line);
+  box-shadow: 0 8px 30px #0b1a1626;
+  font-size: 13px;
+  font-weight: 620;
+}
+.compareTurn span {
+  min-width: 64px;
+  text-align: center;
+}
+@media (max-width: 900px) {
+  .compareBody {
+    grid-template-columns: 200px minmax(0, 1fr) minmax(0, 1fr);
+  }
+  .compareTurn {
+    left: calc(200px + (100% - 200px) / 2);
+  }
+}

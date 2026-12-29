@@ -1,6 +1,7 @@
 import { expect, test, type Page } from '@playwright/test'
 import { readFileSync } from 'node:fs'
 import { PDFDocument } from 'pdf-lib'
+import { use } from './controls'
 
 async function open(page: Page, pause = false) {
   const pdf = Array.from(readFileSync('apps/desktop/public/alpine.pdf'))
@@ -86,7 +87,7 @@ async function open(page: Page, pause = false) {
   )
   await page.goto('/')
   await page.getByText('Open PDF').click()
-  await page.getByRole('button', { name: 'OCR', exact: true }).click()
+  await use(page, 'OCR')
 }
 const button = (page: Page, name: string) => page.getByRole('button', { name, exact: true })
 test('OCR sorts and deduplicates ranges, skips text, renders only fallback pages and reviews before saving', async ({
@@ -123,7 +124,7 @@ test('OCR sorts and deduplicates ranges, skips text, renders only fallback pages
 test('OCR permits navigation while running and releases the job on cancel', async ({ page }) => {
   await page.setViewportSize({ width: 760, height: 560 })
   await open(page, true)
-  await expect(button(page, 'Fit page')).toBeInViewport({ ratio: 1 })
+  await expect(button(page, 'Next page')).toBeInViewport({ ratio: 1 })
   if (process.env.M4_SCREENSHOTS) await page.screenshot({ path: 'tmp/m4/compact.png' })
   await button(page, 'Run OCR').click()
   await expect(page.getByText('Reading page 1')).toBeVisible()
@@ -131,6 +132,15 @@ test('OCR permits navigation while running and releases the job on cancel', asyn
   await button(page, 'Zoom in').click()
   await expect(page.getByLabel('Page number')).toHaveValue('2')
   await expect(button(page, 'Close document')).toBeDisabled()
+  // Home stays within reach, and opening another file says what it waits for.
+  await button(page, 'Home').click()
+  await page.getByText('Open PDF').click()
+  await expect(page.getByRole('alert')).toContainText('Wait for the current task')
+  await page
+    .getByRole('navigation', { name: 'Open files' })
+    .getByRole('button', { name: 'Records.pdf', exact: true })
+    .click()
+  await expect(page.getByLabel('Page number')).toHaveValue('2')
   await button(page, 'Cancel OCR').click()
   await expect(button(page, 'Run OCR')).toBeEnabled()
   expect(await page.evaluate(() => (window as any).aborted)).toBeTruthy()

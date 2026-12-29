@@ -28,6 +28,13 @@ function withoutPath(vars) {
 const run = (name, ...args) => execFileSync(name, args, { encoding: 'utf8' }).trim()
 const test = (name, ...args) => execFileSync(name, args, { encoding: 'utf8', env }).trim()
 const stage = fileURLToPath(new URL('../apps/desktop/src-tauri/engine/', import.meta.url))
+const py = join(
+  'scripts',
+  'signatures',
+  '.venv',
+  process.platform === 'win32' ? 'Scripts/python.exe' : 'bin/python',
+)
+if (!existsSync(py)) throw Error('Run pnpm setup:signatures before staging the desktop engines.')
 const copy = (from, to = basename(from)) => copyFileSync(from, join(stage, to))
 // One folder of license texts per component, with a link to its source code.
 function license(component, source, texts) {
@@ -138,13 +145,16 @@ const ocr =
   process.platform === 'linux'
     ? '/usr/bin/tesseract'
     : join(stage, process.platform === 'win32' ? 'ocr' : '', 'tesseract' + extension)
-for (const [exe, min] of [
-  [qpdf, 11],
-  [ocr, 5],
+for (const [exe, min, minor] of [
+  [qpdf, 11, 7],
+  [ocr, 5, 0],
 ]) {
   const version = test(exe, '--version').split(/\r?\n/)[0]
-  if (!(Number(version.match(/(\d+)\./)?.[1]) >= min)) throw Error('Unsupported engine ' + version)
+  const match = version.match(/(\d+)\.(\d+)/)
+  if (!match || Number(match[1]) < min || (Number(match[1]) === min && Number(match[2]) < minor))
+    throw Error('Unsupported engine ' + version)
   console.log(version)
 }
+execFileSync(py, ['scripts/signatures/build.py'], { stdio: 'inherit' })
 // Written once here, then shipped inside the app and beside each installer.
 writeFileSync(FILE, notices())

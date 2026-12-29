@@ -269,31 +269,7 @@
   display: grid;
   place-items: center;
 }
-@media (max-width: 1050px) {
-  .toolbar:has(.organizerBtn) .toolBtn svg {
-    display: none;
-  }
-  .toolbar:has(.organizerBtn) {
-    padding-inline: 10px;
-    gap: 3px;
-  }
-  .toolbar:has(.organizerBtn) .divider {
-    display: none;
-  }
-  .toolbar:has(.organizerBtn) .toolBtn {
-    padding-inline: 8px;
-  }
-}
 @media (max-width: 900px) {
-  .toolbar:has(.organizerBtn) .reset {
-    display: none;
-  }
-  .toolbar:has(.organizerBtn) .icon {
-    width: 30px;
-  }
-  .toolbar:has(.organizerBtn) .scope button {
-    padding-inline: 5px;
-  }
   .actions,
   .jumpBar {
     padding-inline: 10px;

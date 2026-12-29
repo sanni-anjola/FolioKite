@@ -183,14 +183,14 @@ pub(super) async fn ocr_finish(session: State<'_, Session>, id: u64) -> Result<R
         return Err("Cancelled".into());
     }
     let output = prepared.map(|result| {
-        let id = session.next.fetch_add(1, Ordering::Relaxed);
+        let key = session.next.fetch_add(1, Ordering::Relaxed);
         let info = Output {
-            id,
+            id: key,
             bytes: result.pdf.bytes,
             profile: None,
             limit: None,
         };
-        *session.result.lock().unwrap() = Some((id, Arc::new(result)));
+        session.docs.set_result(id, key, Arc::new(result));
         info
     });
     Ok(ResultInfo { output, summary })

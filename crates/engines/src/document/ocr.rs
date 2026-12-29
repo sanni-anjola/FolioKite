@@ -1,10 +1,6 @@
 //! English OCR adds text streams without re-rendering the original PDF.
 //! Only one raster is live at a time. Review text stays in private scratch.
-use super::optimize::{
-    Picture, Prepared,
-    resize::{inherited, rect},
-    resolve,
-};
+use super::optimize::{Picture, Prepared, resize::inherited, resolve};
 use super::*;
 use image::{GrayImage, ImageDecoder, codecs::png::PngDecoder, imageops};
 use serde::Serialize;
@@ -50,47 +46,6 @@ pub struct Summary {
     pub unclear: u32,
 }
 
-#[derive(Clone, Copy)]
-struct Geometry {
-    x: f64,
-    y: f64,
-    w: f64,
-    h: f64,
-    turns: u8,
-    unit: f64,
-}
-impl Geometry {
-    fn new(meta: &Value, page: &Value, turns: u8) -> Result<Self> {
-        let dict = resolve(meta, &page["object"]);
-        let mut crop = rect(meta, inherited(meta, dict, "/MediaBox")?)?;
-        let c = inherited(meta, dict, "/CropBox")?;
-        if !c.is_null() {
-            let other = rect(meta, c)?;
-            for i in 0..4 {
-                crop[i] = if i < 2 {
-                    crop[i].max(other[i])
-                } else {
-                    crop[i].min(other[i])
-                }
-            }
-        }
-        let [x, y, r, t] = crop;
-        let rotation = inherited(meta, dict, "/Rotate")?.as_i64().unwrap_or(0);
-        let unit = resolve(meta, &dict["/UserUnit"]).as_f64().unwrap_or(1.);
-        if r <= x || t <= y || unit <= 0. || rotation % 90 != 0 {
-            return Err(INVALID.into());
-        }
-        Ok(Self {
-            x,
-            y,
-            w: r - x,
-            h: t - y,
-            unit,
-            turns: ((rotation / 90).rem_euclid(4) as u8 + turns) % 4,
-        })
-    }
-}
-
 pub struct Job {
     engine: Engine,
     plan: Rotation,
@@ -106,6 +61,7 @@ pub struct Job {
 
 impl Document {
     pub fn start_ocr(&self, engine: Engine, plan: Rotation, cancel: &AtomicBool) -> Result<Job> {
+        self.editable()?;
         if !engine.available() {
             return Err(MISSING.into());
         }

@@ -6,7 +6,6 @@ import {
   Copy,
   FilePlus2,
   Files,
-  Grid2X2,
   Image,
   Maximize2,
   RotateCw,
@@ -17,17 +16,24 @@ import {
   FileOutput,
 } from 'lucide-react'
 import type { Client, DocumentInfo, Layout, PageRef, Rotation, Report } from '@foliokite/client'
+import { reveal } from './reveal'
 import { Sheet, useBox } from './Editor'
+import { Kite } from './Landscape'
+import { ModeSwitch, type Mode } from './Modes'
 import { sequence, describe, ranges, relocate, repairNote } from './pages'
 import './organizer.css'
 
+export type OrganizerMode = 'all' | 'extract' | 'split' | 'images'
 interface Props {
   doc: DocumentInfo
   client: Client
-  initial: { plan: Rotation; dirty: boolean; page: number }
+  initial: { plan: Rotation; dirty: boolean; page: number; start?: OrganizerMode }
   blocked: boolean
   utilities: ReactNode
-  back: () => void
+  back: (next?: Mode) => void
+  home: () => void
+  close: () => void
+  alone: boolean
   onDirty: (dirty: boolean) => void
   job: (stage: string, action: () => Promise<void>) => Promise<void>
   setBusy: Report
@@ -92,6 +98,9 @@ export function Organizer({
   blocked,
   utilities,
   back,
+  home,
+  close,
+  alone,
   onDirty,
   job,
   setBusy,
@@ -107,7 +116,7 @@ export function Organizer({
   const [history, setHistory] = useState<Snapshot[]>([])
   const [selection, setSelection] = useState<number[]>([])
   const selected = useMemo(() => new Set(selection), [selection])
-  const [mode, setMode] = useState<(typeof modes)[number][0]>('all')
+  const [mode, setMode] = useState<OrganizerMode>(initial.start ?? 'all')
   const [range, setRange] = useState('')
   const [byRange, setByRange] = useState(false)
   const [every, setEvery] = useState('1')
@@ -121,7 +130,7 @@ export function Organizer({
   const [message, setMessage] = useState('')
   const exportNote = useRef<HTMLParagraphElement>(null)
   useEffect(() => {
-    if (message) exportNote.current?.scrollIntoView({ block: 'nearest' })
+    if (message) reveal(exportNote.current)
   }, [message])
   const [preview, setPreview] = useState<number>()
   const [offset, setOffset] = useState(0)
@@ -343,28 +352,42 @@ export function Organizer({
   const lastSelected = selection.at(-1) ?? 0
   return (
     <>
-      <header className="editorHeader">
-        <button
-          className="icon"
-          aria-label={doc.organize ? 'Close document' : 'Back to editor'}
-          onClick={back}
-        >
-          <ArrowLeft />
-        </button>
-        <span className="divider" />
-        <Grid2X2 className="fileIcon" />
-        <div className="filename">
-          <strong>Organize pages</strong>
-          <small>
-            {files.length === 1 ? doc.name : files.length + ' files'} · {pages.length}{' '}
-            {pages.length === 1 ? 'page' : 'pages'}
-          </small>
+      <header className="editorHeader readerHeader">
+        <div className="docTitle">
+          {alone && (
+            <button className="homeButton" aria-label="Home" title="Home" onClick={home}>
+              <Kite logo />
+            </button>
+          )}
+          <div className="filename">
+            <strong>{files.length === 1 ? doc.name : files.length + ' files'}</strong>
+            <small>
+              {pages.length} {pages.length === 1 ? 'page' : 'pages'}
+            </small>
+          </div>
+          {(alone || !doc.organize) && (
+            <button
+              className="icon closeFile"
+              aria-label={doc.organize ? 'Close document' : 'Back to editor'}
+              title={doc.organize ? 'Close' : 'Back to reading'}
+              onClick={() => (doc.organize ? close() : back())}
+            >
+              <X />
+            </button>
+          )}
         </div>
-        {utilities}
-        <button className="primary" onClick={() => add('picker')}>
-          <FilePlus2 />
-          Add files
-        </button>
+        {doc.organize ? (
+          <h1 className="pagesTitle">Organize pages</h1>
+        ) : (
+          <ModeSwitch mode="pages" pick={(next) => next !== 'pages' && back(next)} />
+        )}
+        <div className="headerTools">
+          {utilities}
+          <button className="primary" onClick={() => add('picker')}>
+            <FilePlus2 />
+            Add files
+          </button>
+        </div>
       </header>
       <main className="workspace organizer">
         <div className="work">

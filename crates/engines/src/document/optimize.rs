@@ -11,6 +11,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::{collections::HashSet, io::Cursor};
 
+pub(super) mod crop;
 pub(super) mod resize;
 const COMPLEX: &str = "This PDF is too complex for this tool. You can still view and rotate it.";
 const SPACE: &str = "There isn’t enough temporary disk space. Free some space and try again.";
@@ -28,6 +29,8 @@ pub enum Task {
     Compress { profile: Profile },
     Target { bytes: u64 },
     Resize { width: f64, height: f64 },
+    Crop(crop::Crop),
+    Number(marks::Numbers),
 }
 
 #[derive(Serialize, Debug)]
@@ -71,6 +74,73 @@ pub(super) struct Picture {
     gray: bool,
     jpeg: bool,
     length: u64,
+}
+
+/// Accessibility tags can outnumber everything else in a PDF many times over.
+/// No tool here reads or rewrites them, so drop each one as it is parsed.
+fn tag(object: &Value) -> bool {
+    let v = &object["value"];
+    v["/Type"] == "/StructElem"
+        || (v["/Type"].is_null()
+            && v["/Subtype"].is_null()
+            && v["/S"].as_str().is_some_and(|s| s.starts_with('/'))
+            && v["/P"].as_str().is_some_and(|s| s.ends_with(" R")))
+}
+
+const CROWDED: &str = "too many objects";
+fn parse(json: &[u8]) -> Result<Value> {
+    use serde::de::{Deserialize, Deserializer, Error, MapAccess, Visitor};
+    struct Objects(serde_json::Map<String, Value>);
+    impl<'de> Deserialize<'de> for Objects {
+        fn deserialize<D: Deserializer<'de>>(d: D) -> std::result::Result<Self, D::Error> {
+            struct Keep;
+            impl<'de> Visitor<'de> for Keep {
+                type Value = Objects;
+                fn expecting(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
+                    f.write_str("PDF objects")
+                }
+                fn visit_map<A: MapAccess<'de>>(
+                    self,
+                    mut map: A,
+                ) -> std::result::Result<Objects, A::Error> {
+                    let mut kept = serde_json::Map::new();
+                    let mut size = 0usize;
+                    while let Some((key, value)) = map.next_entry::<String, Value>()? {
+                        if !tag(&value) {
+                            size += 1;
+                            if size > 400_000 {
+                                return Err(A::Error::custom(CROWDED));
+                            }
+                            kept.insert(key, value);
+                        }
+                    }
+                    Ok(Objects(kept))
+                }
+            }
+            d.deserialize_map(Keep)
+        }
+    }
+    #[derive(serde::Deserialize)]
+    struct Report {
+        qpdf: (Value, Objects),
+        pages: Value,
+    }
+    let Report {
+        qpdf: (header, Objects(objects)),
+        pages,
+    } = serde_json::from_slice(json).map_err(|e| {
+        if e.to_string().starts_with(CROWDED) {
+            COMPLEX
+        } else {
+            INVALID
+        }
+    })?;
+    let mut meta = json!({"qpdf": [header], "pages": pages});
+    meta["qpdf"]
+        .as_array_mut()
+        .ok_or(INVALID)?
+        .push(Value::Object(objects));
+    Ok(meta)
 }
 
 fn objects(meta: &Value) -> Result<&serde_json::Map<String, Value>> {
@@ -267,12 +337,13 @@ impl Document {
             self.qpdf()
                 .args(["--json", "--json-key=qpdf", "--json-key=pages"])
                 .arg(&self.path),
-            24 << 20,
+            192 << 20,
             cancel,
             120,
             COMPLEX,
         )?;
-        let meta: Value = serde_json::from_slice(&buf).map_err(|_| INVALID)?;
+        let meta = parse(&buf)?;
+        drop(buf);
         if meta["pages"].as_array().ok_or(INVALID)?.len() != self.pages as usize {
             return Err(INVALID.into());
         }
@@ -280,6 +351,7 @@ impl Document {
     }
 
     pub fn analyze(&self, cancel: &AtomicBool) -> Result<Analysis> {
+        self.editable()?;
         let meta = self.metadata(cancel)?;
         let (images, mut pics) = pictures(&meta)?;
         let mut result = Analysis {
@@ -389,6 +461,7 @@ impl Document {
         cancel: &AtomicBool,
         stage: impl Fn(&str),
     ) -> Result<Prepared> {
+        self.editable()?;
         rotation.arguments(self.pages)?;
         let limit = if let Task::Target { bytes } = task {
             if bytes == 0 {
@@ -417,7 +490,8 @@ impl Document {
             ],
             _ => vec![Profile::Lossless],
         };
-        let resize = matches!(task, Task::Resize { .. });
+        // These change how pages look, so a larger file is fine.
+        let layout = matches!(task, Task::Resize { .. } | Task::Crop(_) | Task::Number(_));
         let mut best = None;
         let mut smallest = self.bytes;
         for (i, mut profile) in profiles.into_iter().enumerate() {
@@ -436,6 +510,12 @@ impl Document {
                     (width, height),
                     cancel,
                 )?;
+            } else if let Task::Crop(crop) = &task {
+                stage("Cropping pages");
+                crop::apply(self, &meta, &mut updates, crop, cancel)?;
+            } else if let Task::Number(numbers) = &task {
+                stage("Adding page numbers");
+                updates = numbers.draw(self, &meta, rotation, cancel)?;
             } else if profile != Profile::Lossless {
                 for (idx, pic) in pics.iter().enumerate() {
                     check(cancel)?;
@@ -468,8 +548,8 @@ impl Document {
                     profile = Profile::Lossless;
                 }
             }
-            stage(if resize {
-                "Writing resized pages"
+            stage(if layout {
+                "Writing the new pages"
             } else {
                 match profile {
                     Profile::Lossless => "Optimizing PDF structure",
@@ -499,7 +579,7 @@ impl Document {
             )?;
             drop(dir);
             let size = fs::metadata(&path).map_err(|_| WRITE_ERROR)?.len();
-            if !resize && size >= smallest {
+            if !layout && size >= smallest {
                 fs::remove_file(path).map_err(|_| WRITE_ERROR)?;
                 continue;
             }
@@ -527,7 +607,7 @@ impl Document {
         pdf._workspace = Some(workspace);
         Ok(Prepared {
             pdf,
-            profile: (!resize).then_some(profile),
+            profile: (!layout).then_some(profile),
             limit,
         })
     }

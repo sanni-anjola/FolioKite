@@ -56,6 +56,11 @@ export function notices() {
     lines.push(
       'FolioKite uses the qpdf, WebKitGTK and Tesseract packages of your Linux system. Their notices are in /usr/share/doc.',
     )
+  if (process.platform === 'linux') {
+    const dir = 'apps/desktop/src-tauri/engine/licenses/signatures'
+    lines.push('Digital signatures · https://pypi.org/project/pyHanko/')
+    collect(dir, 'signatures', /^(?!SOURCE$)/)
+  }
   const target = execFileSync('rustc', ['-vV'], { encoding: 'utf8' })
     .match(/^host: (.+)$/m)[1]
     .trim()

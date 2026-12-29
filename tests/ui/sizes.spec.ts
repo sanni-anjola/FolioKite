@@ -1,5 +1,6 @@
 import { test, expect } from '@playwright/test'
 import { readFileSync } from 'node:fs'
+import { use } from './controls'
 
 test.beforeEach(async ({ page }) => {
   const data = Array.from(readFileSync('apps/desktop/public/alpine.pdf'))
@@ -56,8 +57,9 @@ test('recommended profile, compare, smaller from original, save the staged resul
   page,
 }) => {
   const button = (name: string) => page.getByRole('button', { name, exact: true })
+  await use(page, 'Rotate pages')
   await button('Rotate right').click()
-  await button('Compress').click()
+  await use(page, 'Compress')
   await expect(page.getByRole('button', { name: /Balanced/ })).toHaveAttribute(
     'aria-pressed',
     'true',
@@ -91,10 +93,10 @@ test('recommended profile, compare, smaller from original, save the staged resul
 test('size limit, missed target and custom paper in a compact window', async ({ page }) => {
   await page.setViewportSize({ width: 760, height: 560 })
   await page.getByLabel('Use dark mode').click()
-  await page.getByText('Compress', { exact: true }).click()
-  expect(await page.locator('.toolbar').evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(
-    true,
-  )
+  await use(page, 'Compress')
+  expect(
+    await page.locator('.readerHeader').evaluate((el) => el.scrollWidth <= el.clientWidth),
+  ).toBe(true)
   await page.getByText('Size limit').click()
   const input = page.getByLabel('Maximum file size')
   await input.fill('1100')
@@ -104,7 +106,7 @@ test('size limit, missed target and custom paper in a compact window', async ({ 
   await page.getByRole('button', { name: 'Compress PDF' }).click()
   await expect(page.getByText(/Couldn’t reach 0.5 KB/)).toBeVisible()
   await page.getByText('Change settings').click()
-  await page.getByRole('button', { name: 'Resize', exact: true }).click()
+  await use(page, 'Resize')
   await page.getByRole('button', { name: 'Custom' }).click()
   await page.getByLabel('Width (mm)').fill('160')
   await page.getByLabel('Height (mm)').fill('208')
@@ -125,7 +127,7 @@ test('Cancel keeps an unsaved result and OK discards it', async ({ page }) => {
     page.evaluate(
       () => (window as any).calls.filter(([cmd]: any) => cmd === 'discard_result').length,
     )
-  await page.getByRole('button', { name: 'Compress', exact: true }).click()
+  await use(page, 'Compress')
   await page.getByRole('button', { name: 'Compress PDF', exact: true }).click()
   await expect(page.getByText('Ready to save')).toBeVisible()
   const close = page.getByRole('button', { name: 'Close size tools' })

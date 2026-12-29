@@ -16,6 +16,9 @@ pdf-writer = "0.15"
 flate2 = "1"
 crc32fast = "1"
 dunce = "1"
+zeroize = "1"
+getrandom = "0.4"
+ttf-parser = "0.25"
 
 [[bin]]
 name = "foliokite-m0"

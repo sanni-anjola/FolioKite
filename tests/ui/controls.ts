@@ -1,0 +1,30 @@
+import type { Page } from '@playwright/test'
+
+const button = (page: Page, name: string) => page.getByRole('button', { name, exact: true })
+
+/** Pick something from the Tools page. */
+export async function use(page: Page, tool: string) {
+  await button(page, 'Tools').click()
+  await page
+    .getByRole('region', { name: 'Tools' })
+    .getByRole('button', { name: tool, exact: true })
+    .click()
+}
+/** Pick something from the View menu and close it again. */
+export async function look(page: Page, ...names: string[]) {
+  const menu = page.getByRole('dialog', { name: 'View' })
+  await page.locator('.viewBar .percent').click()
+  for (const name of names) await menu.getByRole('button', { name, exact: true }).click()
+  await page.locator('.viewBar .percent').click()
+}
+/** What an accessibility check finds in one part of the page. */
+export async function flaws(page: Page, part: string): Promise<string[]> {
+  if (!(await page.evaluate(() => 'axe' in window)))
+    await page.addScriptTag({ path: 'node_modules/axe-core/axe.min.js' })
+  return page.evaluate(async (part) => {
+    const { violations } = await (window as any).axe.run(part, {
+      runOnly: { type: 'tag', values: ['wcag2a', 'wcag2aa'] },
+    })
+    return violations.flatMap((v: any) => v.nodes.map((n: any) => v.id + ': ' + n.html))
+  }, part)
+}

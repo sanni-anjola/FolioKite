@@ -6,6 +6,7 @@
     "dev": "pnpm --filter @foliokite/desktop tauri dev",
     "dev:web": "pnpm --filter @foliokite/desktop dev",
     "build": "pnpm --filter @foliokite/desktop build",
+    "setup:signatures": "node scripts/signatures/setup.mjs",
     "desktop": "node scripts/build.mjs",
     "typecheck": "tsc --noEmit",
     "test": "playwright test",

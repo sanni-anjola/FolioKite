@@ -2,6 +2,7 @@ import './theme.css'
 import { createRoot } from 'react-dom/client'
 import { Channel, invoke, isTauri } from '@tauri-apps/api/core'
 import { listen } from '@tauri-apps/api/event'
+import { getCurrentWindow } from '@tauri-apps/api/window'
 import { App } from '@foliokite/ui'
 import {
   ocrRenderer,
@@ -9,6 +10,10 @@ import {
   type Client,
   type Drag,
   type DocumentInfo,
+  type LockedFile,
+  type OpenFile,
+  type Opened,
+  type Output,
   type OcrResult,
   type Report,
 } from '@foliokite/client'
@@ -28,15 +33,63 @@ async function withProgress<T>(
     progress.onmessage = () => {}
   }
 }
+type OpenReply = DocumentInfo[] | LockedFile | OpenFile
+async function openFiles(args: Record<string, unknown>, report?: Report): Promise<Opened> {
+  const docs = await withProgress<OpenReply>('open_pdf', args, report)
+  if (!Array.isArray(docs)) return docs
+  if (!docs.length) return null
+  const [first, ...extra] = docs
+  return {
+    ...first,
+    extra,
+    organize: !!first.image || extra.length > 0 || args.source === 'merge',
+  }
+}
 let rendering: AbortController | undefined
 const native: Client = {
+  signatures: {
+    verify: (id, chooseRoot) => invoke('verify_signatures', { id, chooseRoot }),
+    identities: (id) => invoke('digital_ids', { id }),
+    sign: (id, fingerprint, progress) => withProgress('sign_pdf', { id, fingerprint }, progress),
+  },
+  comments: (id) => invoke('pdf_comments', { id }),
+  saveReview: (id, plan, review, progress) =>
+    withProgress('save_review', { id, plan, review }, progress),
+  saveMarks: (id, plan, marks, progress) =>
+    withProgress('save_marks', { id, plan, marks }, progress),
+  saveForm: (id, changes, progress) => withProgress('save_form', { id, changes }, progress),
+  passwords: {
+    async unlock(challenge, password) {
+      const response = await invoke<DocumentInfo[] | LockedFile>('unlock_pdf', {
+        challenge,
+        password,
+      })
+      return Array.isArray(response) ? response[0] : response
+    },
+    forget: (challenge) => invoke('forget_challenge', { challenge }),
+    lock: (id) => invoke('lock_pdf', { id }),
+    protect: (id, plan, password, progress) =>
+      withProgress('protect_copy', { id, plan, password }, progress),
+  },
+  pending: (clear = false) => invoke('pending_pdfs', { clear }),
+  fullScreen: {
+    set: (on) => getCurrentWindow().setFullscreen(on),
+    active: () => getCurrentWindow().isFullscreen(),
+  },
+  print: (id) => invoke('print_reader', { id }),
+  visit: (id, url) => invoke('visit_link', { id, url }),
+  range: (id, offset, length) => invoke('read_range', { id, offset, length }),
+  outline: (id) => invoke('pdf_outline', { id }),
   checkInstallation: () => invoke('check_installation'),
-  async open(source, report) {
-    const docs = await withProgress<DocumentInfo[]>('open_pdf', { source }, report)
-    if (!Array.isArray(docs)) return docs
-    if (!docs.length) return null
-    const [first, ...extra] = docs
-    return { ...first, extra, organize: !!first.image || extra.length > 0 || source === 'merge' }
+  open: (source, report) => openFiles({ source }, report),
+  library: {
+    list: () => invoke('library_list'),
+    open: (recent, report) => openFiles({ source: 'recent', recent }, report),
+    enter: (id) => invoke('library_enter', { id }),
+    page: (id, page) => invoke('library_page', { id, page }),
+    bookmarks: (id, bookmarks) => invoke('library_bookmarks', { id, bookmarks }),
+    forget: (key) => invoke('library_forget', { key }),
+    keep: (keep) => invoke('library_keep', { keep }),
   },
   organizer: {
     add: (append, source, layout, report) =>
@@ -115,6 +168,37 @@ const native: Client = {
     },
     words: (id, number) => invoke('ocr_words', { id, number }),
   },
+  redact: {
+    async run(id, plan, areas, all, progress) {
+      const control = new AbortController()
+      rendering = control
+      let started = false
+      try {
+        const pages = await invoke<number[]>('redact_begin', {
+          id,
+          plan,
+          redaction: { areas, all },
+        })
+        started = true
+        for (const [index, number] of pages.entries()) {
+          control.signal.throwIfAborted()
+          progress('Redacting page ' + (index + 1) + ' of ' + pages.length)
+          const page = await invoke<ArrayBuffer>('redact_page', { number })
+          const options = { format: 'png', dpi: 300, quality: 100 } as const
+          const bytes = await renderImage(page, 0, options, control.signal, undefined, true)
+          control.signal.throwIfAborted()
+          await invoke('redact_feed', bytes)
+        }
+        return await withProgress<Output>('redact_finish', { id }, progress)
+      } catch (error) {
+        if (started) await invoke('redact_abort')
+        if (control.signal.aborted) throw Error('Cancelled')
+        throw error
+      } finally {
+        rendering = undefined
+      }
+    },
+  },
   sizes: {
     analyze: (id) => invoke('analyze_pdf', { id }),
     prepare(id, plan, task, onStage, smallerThan) {
@@ -137,10 +221,12 @@ const native: Client = {
     rendering?.abort()
     void invoke('cancel_job')
   },
-  async events(drop, active) {
+  async events(drop, active, incoming, command) {
     const unlisten = await Promise.all([
       listen<Drag>('pdf-drag', (e) => drop(e.payload)),
       listen('job-active', active),
+      listen('pdf-open', () => incoming?.()),
+      listen<'open' | 'close'>('menu', (e) => command?.(e.payload)),
     ])
     return () => unlisten.forEach((stop) => stop())
   },

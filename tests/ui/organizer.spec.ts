@@ -1,5 +1,6 @@
 import { expect, test, type Page } from '@playwright/test'
 import { readFileSync } from 'node:fs'
+import { use } from './controls'
 
 async function desktop(page: Page, count = 6) {
   const pdf = Array.from(readFileSync('apps/desktop/public/alpine.pdf'))
@@ -68,8 +69,9 @@ test('rearrange, undo, add a file, extract and split by range', async ({ page })
   await desktop(page)
   const click = (name: string) => btn(page, name).click()
   await page.getByText('Open PDF').click()
+  await use(page, 'Rotate pages')
   await click('Rotate right')
-  await click('Organize')
+  await click('Pages')
   await expect(page.locator('.pageGrid canvas').first()).toHaveCSS('opacity', '1')
   await btn(page, 'Select page 2').dragTo(btn(page, 'Select page 4'))
   await expect(btn(page, 'Select page 4')).toHaveAttribute('aria-pressed', 'true')
@@ -178,7 +180,7 @@ test('Cancel keeps organizer edits for both the button and Escape', async ({ pag
     host.confirm = async () => (host.asked++, host.answer)
   })
   await page.getByText('Open PDF').click()
-  await btn(page, 'Organize').click()
+  await btn(page, 'Pages').click()
   await btn(page, 'Select page 1').click()
   await btn(page, 'Remove selected pages').click()
   await expect(btn(page, 'Select page 6')).toHaveCount(0)
@@ -190,7 +192,7 @@ test('Cancel keeps organizer edits for both the button and Escape', async ({ pag
   await expect(btn(page, 'Select page 5')).toBeVisible()
   await page.evaluate(() => ((window as any).answer = true))
   await btn(page, 'Back to editor').click()
-  await expect(btn(page, 'Organize')).toBeVisible()
+  await expect(btn(page, 'Pages')).toHaveAttribute('aria-pressed', 'false')
 })
 test('a recovered file asks people to check its pages', async ({ page }) => {
   await desktop(page)
