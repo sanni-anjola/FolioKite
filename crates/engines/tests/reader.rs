@@ -68,6 +68,34 @@ fn an_empty_form_is_an_ordinary_pdf() {
     }
 }
 
+/// Tools that copy pages often leave the form behind. What is left of a field
+/// belongs to nothing, and the file is an ordinary one.
+#[test]
+fn fields_without_a_form_are_part_of_an_ordinary_pdf() {
+    let mut data = b"%PDF-1.7\n".to_vec();
+    let objects = [
+        "<< /Type /Catalog /Pages 2 0 R >>",
+        "<< /Type /Pages /Count 1 /Kids [3 0 R] >>",
+        "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 200 200] /Annots [4 0 R << /Type /Annot /Subtype /Widget /FT /Btn /T (b) /Rect [50 9 60 20] >>] >>",
+        "<< /Type /Annot /Subtype /Widget /FT /Tx /T (a) /V (Yes) /Rect [9 9 40 20] >>",
+    ];
+    let mut table = String::from("xref\n0 5\n0000000000 65535 f \n");
+    for (i, body) in objects.iter().enumerate() {
+        table += &format!("{:010} 00000 n \n", data.len());
+        data.extend_from_slice(format!("{} 0 obj\n{body}\nendobj\n", i + 1).as_bytes());
+    }
+    let start = data.len();
+    let end = format!("{table}trailer\n<< /Root 1 0 R /Size 5 >>\nstartxref\n{start}\n%%EOF\n");
+    data.extend_from_slice(end.as_bytes());
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("copied.pdf");
+    fs::write(&path, data).unwrap();
+    let doc = open(path);
+    assert_eq!((doc.pages, doc.repaired), (1, false));
+    assert_eq!(doc.read_only, None);
+    assert!(doc.form.is_none());
+}
+
 #[test]
 fn restricted_documents_open_and_print_but_stay_unchanged() {
     for (key, value, reason) in [

@@ -70,7 +70,6 @@ pub(super) fn inspect(
         tolerant(source.engine).args([
             "--json",
             "--json-key=encrypt",
-            "--json-key=acroform",
             "--json-key=qpdf",
             "--json-object=trailer",
         ]),
@@ -84,7 +83,6 @@ pub(super) fn inspect(
     struct Report {
         encrypt: Encryption,
         qpdf: Value,
-        acroform: Value,
     }
     #[derive(serde::Deserialize)]
     struct Encryption {
@@ -100,13 +98,27 @@ pub(super) fn inspect(
     if !root.is_object() {
         return Err(INVALID.into());
     }
-    let form = &json.acroform;
     let mut catalog_form = object(source, &root["/AcroForm"], cancel)?;
     if catalog_form.is_object() {
         for key in ["/Fields", "/CO"] {
             catalog_form[key] = object(source, &catalog_form[key], cancel)?;
         }
     }
+    // Pages keep their fields when a tool copies them without the form. qpdf 11,
+    // which Ubuntu ships, then fails to list any, so ask only about real forms.
+    let form = &if catalog_form["/Fields"].is_null() {
+        Value::Null
+    } else {
+        let raw = source.read(
+            tolerant(source.engine).args(["--json", "--json-key=acroform"]),
+            8 << 20,
+            cancel,
+            90,
+            INVALID,
+        )?;
+        let mut json: Value = serde_json::from_slice(&raw).map_err(|_| INVALID)?;
+        json["acroform"].take()
+    };
     // Editing tools often leave an empty form behind in an ordinary PDF.
     let vacant = catalog_form["/XFA"].is_null()
         && form["fields"].as_array().is_none_or(Vec::is_empty)
