@@ -256,7 +256,6 @@ export function useReview(
         '',
       ),
     undo,
-    canUndo: !!history.length,
     /** When the change was made that undo takes back. */
     changedAt: history.at(-1)?.at,
     loading,
@@ -325,7 +324,7 @@ export function CommentDialog({ draft, entry }: { draft: Draft; entry: Entry }) 
 }
 
 /** The tools for marking up, in the panel beside the page. */
-function ReviewKit({ draft: d }: { draft: Draft }) {
+function ReviewKit({ draft: d, undo }: { draft: Draft; undo?: () => void }) {
   return (
     <>
       <div className="toolGrid" role="group" aria-label="Review tools">
@@ -361,8 +360,8 @@ function ReviewKit({ draft: d }: { draft: Draft }) {
           className="toolBtn"
           aria-label="Undo annotation"
           title={hint('Undo', mod + ' Z')}
-          disabled={!d.canUndo}
-          onClick={d.undo}
+          disabled={!undo}
+          onClick={undo}
         >
           <Undo2 />
           Undo
@@ -392,10 +391,13 @@ function ReviewKit({ draft: d }: { draft: Draft }) {
 export function CommentPanel({
   draft: d,
   editable,
+  undo,
   close,
 }: {
   draft: Draft
   editable: boolean
+  /** Takes back the last change, which can be from another tool. */
+  undo?: () => void
   close: () => void
 }) {
   const index = d.rows.findIndex((r) => r.id === d.selected)
@@ -415,7 +417,7 @@ export function CommentPanel({
         label={d.active ? 'Finish commenting' : 'Hide comments'}
         close={close}
       />
-      {d.active && <ReviewKit draft={d} />}
+      {d.active && <ReviewKit draft={d} undo={undo} />}
       <div className="commentsHead">
         <h3>In this document</h3>
         <span>

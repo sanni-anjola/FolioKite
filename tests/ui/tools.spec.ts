@@ -381,6 +381,70 @@ test('a finished redaction can’t be changed, and only the result is printed', 
   await expect(boxes(page)).toHaveCount(2)
 })
 
+test('Redact waits until the search has read every page', async ({ page }) => {
+  await start(page)
+  await use(page, 'Redact')
+  const panel = page.getByRole('region', { name: 'Redact', exact: true })
+  const apply = panel.getByRole('button', { name: 'Redact', exact: true })
+  await panel.getByRole('button', { name: /^Cover all of page/ }).click()
+  await expect(boxes(page)).toHaveCount(1)
+  await expect(apply).toBeEnabled()
+  await panel.getByLabel('Mark a word everywhere').fill('Letter')
+  // Press Redact again and again while the search still reads.
+  const early = await page.evaluate(async () => {
+    const host = window as any
+    const panel = document.querySelector('.sizePanel')!
+    const press = (name: string) =>
+      [...panel.querySelectorAll('button')].find((b) => b.textContent!.trim() === name)
+    press('Mark')!.click()
+    let tries = 0
+    while (!panel.textContent!.includes('Marked')) {
+      press('Redact')?.click()
+      tries++
+      if (host.calls.some(([cmd]: any) => cmd === 'redact_begin')) return { tries, sent: true }
+      await new Promise((done) => setTimeout(done))
+    }
+    return { tries, sent: false }
+  })
+  expect(early.tries).toBeGreaterThan(0)
+  expect(early.sent).toBe(false)
+  await expect(apply).toBeEnabled()
+  await apply.click()
+  await expect(panel).toContainText('Private details removed')
+  const [begin] = (await calls(page, 'redact_begin')) as any
+  const covered = new Set(begin[1].redaction.areas.map((a: any) => a.page))
+  // Page 3 is a picture without any text.
+  expect([...covered].sort()).toEqual([1, 2, 4])
+})
+
+test('nothing changes the boxes while a copy is being made', async ({ page }) => {
+  await start(page)
+  await page.evaluate(() => {
+    const host = window as any
+    const invoke = host.__TAURI_INTERNALS__.invoke
+    host.__TAURI_INTERNALS__.invoke = async (cmd: string, args: any) => {
+      if (cmd === 'redact_begin') await new Promise((done) => (host.go = done))
+      return invoke(cmd, args)
+    }
+  })
+  await use(page, 'Redact')
+  const panel = page.getByRole('region', { name: 'Redact', exact: true })
+  await panel.getByRole('button', { name: /^Cover all of page/ }).click()
+  await button(page, 'Redact').click()
+  await page.waitForFunction(() => (window as any).go)
+  // Neither the keyboard nor a late event may change what Before shows.
+  await page.evaluate(() => {
+    const all = [...document.querySelectorAll<HTMLElement>('.sizePanel button')]
+    all.find((b) => b.textContent!.trim() === 'Clear')!.click()
+    document.querySelector<HTMLElement>('button.blackBox')!.click()
+  })
+  await page.keyboard.press('ControlOrMeta+z')
+  await page.evaluate(() => (window as any).go())
+  await expect(panel).toContainText('Private details removed')
+  await button(page, 'Before').click()
+  await expect(page.locator('.blackBox')).toHaveCount(1)
+})
+
 test('comments on other pages go too, unless people keep them', async ({ page }) => {
   await start(page)
   await page.evaluate(() => {
@@ -412,7 +476,7 @@ test('comments on other pages go too, unless people keep them', async ({ page })
   if (process.env.TOOL_FILES)
     await page.screenshot({ path: process.env.TOOL_FILES + '/comments.png' })
   await panel.getByRole('button', { name: 'Redact', exact: true }).click()
-  await expect(panel).toContainText('2 comments on other pages left out as well.')
+  await expect(panel).toContainText('3 comments left out as well.')
   await button(page, 'Save 1 change').click()
   await expect(page.getByRole('listitem').first()).toContainText(
     'Private details and comments removed',

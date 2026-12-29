@@ -20,6 +20,8 @@ export function useRedaction() {
   const [error, warn] = useState('')
   const serial = useRef(0)
   const latest = useRef(items)
+  // From the moment a copy is being made, the boxes are the ones it is made of.
+  const frozen = useRef(false)
   const replace = (next: Entry[]) => {
     latest.current = next
     set(next)
@@ -30,6 +32,7 @@ export function useRedaction() {
     return false
   }
   const commit = (next: Entry[]) => {
+    if (frozen.current) return
     const previous = latest.current
     remember((old) => [...old.slice(-49), previous])
     replace(next)
@@ -53,7 +56,7 @@ export function useRedaction() {
       commit([...latest.current, ...boxes.map((box) => ({ ...box, page, id: ++serial.current }))])
     },
     addMany(found: Area[]) {
-      if (!room(found.length)) return false
+      if (frozen.current || !room(found.length)) return false
       commit([...latest.current, ...found.map((box) => ({ ...box, id: ++serial.current }))])
       return true
     },
@@ -61,11 +64,15 @@ export function useRedaction() {
     clear: () => commit(nothing),
     undo() {
       const previous = history.at(-1)
-      if (!previous) return
+      if (!previous || frozen.current) return
       remember(history.slice(0, -1))
       replace(previous)
     },
+    freeze(on: boolean) {
+      frozen.current = on
+    },
     reset() {
+      frozen.current = false
       replace(nothing)
       remember([])
       setAll(false)
@@ -282,15 +289,22 @@ export function RedactPanel({
           (noted ? ' Also in ' + comments(noted) + '.' : ''),
       )
     } catch {
-      if (!control.signal.aborted) setFound('Couldn’t read every page. Mark the rest yourself.')
+      if (control.signal.aborted) return
+      // What was found so far is marked, so that only the rest is left to do.
+      if (areas.length) draft.addMany(areas)
+      setFound('Couldn’t read every page. Mark the rest yourself.')
     } finally {
-      if (search.current === control) setReading(undefined)
+      if (search.current === control) {
+        search.current = undefined
+        setReading(undefined)
+      }
     }
   }
   const byPage = new Map<number, number>()
   for (const { page } of draft.items) byPage.set(page, (byPage.get(page) ?? 0) + 1)
   const marked = [...byPage].sort(([a], [b]) => a - b)
   const told = draft.comments ? mentions(others, words) : 0
+  const gone = remarks.length - (draft.comments ? others.length : 0)
   return (
     <ToolPanel
       title="Redact"
@@ -302,12 +316,11 @@ export function RedactPanel({
             <b>What was under the black boxes is gone.</b> FolioKite read the finished copy again to
             make sure.
           </p>
-          {others.length > 0 && (
+          {gone > 0 && <p>{comments(gone)} left out as well.</p>}
+          {draft.comments && others.length > 0 && (
             <p>
-              {draft.comments
-                ? comments(others.length) +
-                  ' on other pages stayed in the copy. Read them before you save.'
-                : comments(others.length) + ' on other pages left out as well.'}
+              {comments(others.length)} on other pages stayed in the copy. Read them before you
+              save.
             </p>
           )}
           <p>
@@ -435,7 +448,12 @@ export function RedactPanel({
           <small>For files that may hide text elsewhere. Makes the copy larger.</small>
         </span>
       </label>
-      <button className="primary full" disabled={!draft.items.length} onClick={apply}>
+      <button
+        className="primary full"
+        // Until the search is through, the copy would keep what it still finds.
+        disabled={!draft.items.length || reading !== undefined}
+        onClick={() => search.current || apply()}
+      >
         Redact
       </button>
       <small className="hint">

@@ -1,6 +1,13 @@
-"""Generate disposable test identities in memory. Never consult a real credential store."""
+"""Generate disposable test identities in memory. Never consult a real credential store.
+
+The one exception adds test certificates to the Windows store. It only runs on a
+build machine, which is thrown away afterwards.
+"""
+import base64
 from datetime import datetime, timedelta, timezone
+import hashlib
 import json
+import os
 import shutil
 from pathlib import Path
 import subprocess
@@ -21,7 +28,7 @@ ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / 'scripts/signatures'))
 import worker
 from providers import (
-    PlatformSigner, above, apple_certificates, issuers, windows_certificates)
+    PlatformSigner, above, apple_certificates, issuers, windows_certificates, windows_store)
 
 
 def certificate(key, ca=None, issuer=None, expired=False, tsa=False):
@@ -79,7 +86,10 @@ class Signatures(unittest.TestCase):
     def check(self, *roots):
         return worker.run(["verify", self.dest, *roots], {})["signatures"]
 
-    def independent(self):
+    def independent(self, *also):
+        """Another PDF reader has to agree. The Windows build machine has none."""
+        if sys.platform == "win32" and not shutil.which("pdfsig"):
+            return
         # Keep NSS in the disposable test directory, away from personal stores.
         args = ["pdfsig", "-nocert", "-no-ocsp"]
         if shutil.which("certutil") and sys.platform != "win32":
@@ -88,7 +98,9 @@ class Signatures(unittest.TestCase):
                 db.mkdir()
                 subprocess.run(["certutil","-N","--empty-password","-d",f"sql:{db}"], check=True)
             args += ["-nssdir", f"sql:{db}"]
-        return subprocess.check_output([*args,self.dest])
+        report = subprocess.check_output([*args,self.dest])
+        for text in (b"Signature is Valid", *also):
+            self.assertIn(text, report)
 
     def test_round_trip(self):
         for use_rsa in [False, True]:
@@ -102,13 +114,12 @@ class Signatures(unittest.TestCase):
             self.assertEqual(self.check(self.anchor)[0]["trust"], "chained")
             self.anchor.write_bytes(der(identity()[0]))
             self.assertEqual(self.check(self.anchor)[0]["trust"], "unconfirmed")
-            report = self.independent()
-            engine = ROOT/"apps/desktop/src-tauri/engine/signatures/signatures"
+            self.independent(b"Total document signed")
+            engine = ROOT/"apps/desktop/src-tauri/engine/signatures"/(
+                "signatures.exe" if sys.platform == "win32" else "signatures")
             if engine.is_file():
                 staged = json.loads(subprocess.check_output([engine, "verify", self.dest], stdin=subprocess.DEVNULL))
                 self.assertEqual(staged["signatures"][0]["integrity"], "intact")
-            self.assertIn(b"Signature is Valid", report)
-            self.assertIn(b"Total document signed", report)
             self.dest.unlink()
 
     @unittest.skipUnless(sys.platform=="darwin","Apple Security framework")
@@ -137,7 +148,7 @@ class Signatures(unittest.TestCase):
             self.assertTrue(handle)
             self.signer=PlatformSigner(leaf,lambda raw:apple_sign(handle,leaf,raw))
             self.make()
-            self.assertIn(b"Signature is Valid",self.independent())
+            self.independent()
             self.dest.unlink()
 
     def test_intermediate_travels_with_the_signature(self):
@@ -191,6 +202,46 @@ class Signatures(unittest.TestCase):
         # Reads public certificates only. A new machine can have none.
         for data in windows_certificates():
             asn1.Certificate.load(data)
+
+    @unittest.skipUnless(sys.platform == "win32" and os.environ.get("CI"),
+                         "Adds test certificates to the Windows store")
+    def test_windows_store(self):
+        script = """
+$ErrorActionPreference = 'Stop'
+$common = @{ CertStoreLocation = 'Cert:\\CurrentUser\\My'; NotAfter = (Get-Date).AddDays(2) }
+$ca = @{ KeyUsage = 'CertSign', 'CRLSign'; KeyLength = 2048
+         TextExtension = '2.5.29.19={critical}{text}ca=TRUE' }
+$root = New-SelfSignedCertificate @common @ca -Type Custom -Subject 'CN=FolioKite TEST store root'
+$middle = New-SelfSignedCertificate @common @ca -Type Custom -Subject 'CN=FolioKite TEST store middle' -Signer $root
+$leaf = @{ Type = 'Custom'; KeyUsage = 'DigitalSignature'; Signer = $middle }
+$rsa = New-SelfSignedCertificate @common @leaf -Subject 'CN=FolioKite TEST store rsa' -KeyLength 2048
+$ec = New-SelfSignedCertificate @common @leaf -Subject 'CN=FolioKite TEST store ec' -KeyAlgorithm ECDSA_nistP256 -CurveExport CurveName
+$root, $middle, $rsa, $ec | ForEach-Object { [Convert]::ToBase64String($_.RawData) }
+"""
+        made = subprocess.check_output(["pwsh", "-NoProfile", "-Command", script], text=True)
+        root, middle, *leaves = [base64.b64decode(line) for line in made.split()]
+        self.assertEqual(len(leaves), 2)
+        thumbs = [hashlib.sha1(data).hexdigest() for data in (root, middle, *leaves)]
+        self.addCleanup(subprocess.run, ["pwsh", "-NoProfile", "-Command", "; ".join(
+            f"Remove-Item Cert:\\CurrentUser\\My\\{thumb} -DeleteKey" for thumb in thumbs)])
+        self.assertIn(middle, windows_certificates())
+        self.anchor.write_bytes(root)
+        # Nothing is replaced here: the worker finds, opens and uses the keys itself.
+        listed = {c["fingerprint"] for c in worker.run(["list", self.src], {})["identities"]}
+        for leaf in leaves:
+            fingerprint = hashlib.sha256(leaf).hexdigest()
+            self.assertIn(fingerprint, listed)
+            signer = next(create() for cert, create in windows_store() if cert.dump() == leaf)
+            known = [cert.dump() for cert in signer.cert_registry]
+            self.assertIn(middle, known)
+            self.assertNotIn(root, known)
+            self.dest.touch()
+            worker.run(["sign", self.src, self.dest], dict(
+                digest=hashlib.sha256(self.src.read_bytes()).hexdigest(), fingerprint=fingerprint))
+            # Only the root is given, so the signed file has to bring the middle.
+            result, = self.check(self.anchor)
+            self.assertEqual((result["integrity"], result["trust"]), ("intact", "chained"))
+            self.dest.unlink()
 
     def test_changed_bytes_and_invalid_input(self):
         self.make()
@@ -260,7 +311,7 @@ class Signatures(unittest.TestCase):
         with self.dest.open('rb') as copy, self.src.open('rb') as original:
             while chunk := original.read(1024*1024):
                 self.assertTrue(chunk == copy.read(len(chunk)))
-        self.assertIn(b"Signature is Valid",self.independent())
+        self.independent()
         import resource
         print("Peak RSS",resource.getrusage(resource.RUSAGE_SELF).ru_maxrss)
 

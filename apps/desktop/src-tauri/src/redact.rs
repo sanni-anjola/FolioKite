@@ -64,7 +64,7 @@ pub(super) async fn redact_page(session: State<'_, Session>, number: u32) -> Res
     let state = active(&session)?;
     tauri::async_runtime::spawn_blocking(move || {
         let mut guard = state.lock().map_err(|_| STOPPED)?;
-        let page = guard.doc.for_render(number, &guard.cancel)?;
+        let page = guard.job.page(&guard.doc, number, &guard.cancel)?;
         guard.pending = Some(number);
         Ok(Response::new(page))
     })

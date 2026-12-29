@@ -14,7 +14,7 @@ People highlight, sign, rotate, crop and redact in any order, and save once. The
 
 Tools build on each other, so undoing an earlier one also undoes the later ones. The app names them and asks first. It never repeats a tool on its own: black boxes drawn on one version could miss their place on another. Undoing a tool makes the comments and marks from before it editable again.
 
-Comments, marks and turned pages each keep up to 50 earlier states. One clock (`past.ts`) stamps all of them, so ⌘Z takes back whatever people did last, whichever tool it was in. The stamps stay with the drafts that a tool puts away.
+Comments, marks and turned pages each keep up to 50 earlier states. One clock (`past.ts`) stamps all of them, so ⌘Z takes back whatever people did last, whichever tool it was in and whichever is open now. The **Undo** buttons beside the page do the same. Only a text field, the form and an open tool keep their own. The stamps stay with the drafts that a tool puts away.
 
 ## Writing
 

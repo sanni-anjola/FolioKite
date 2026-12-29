@@ -475,6 +475,7 @@ export function Editor({
     setHighlight(undefined)
     if (output) client.sizes?.discard(output.id)
     setOutput(undefined)
+    redaction.freeze(false)
     setCompare(false)
   }
   const turnTo = (next: Rotation) => {
@@ -554,12 +555,12 @@ export function Editor({
     setBaked(step)
     return step
   }
-  /** Comments that no black box takes away. */
+  /** Comments on pages without a black box, which people can keep. */
   const elsewhere = useMemo(() => {
-    if (tool !== 'redact' || redaction.all) return []
+    if (tool !== 'redact') return []
     const boxed = new Set(redaction.items.map((v) => v.page))
     return review.rows.filter((r) => !boxed.has(r.page))
-  }, [tool, redaction.all, redaction.items, review.rows])
+  }, [tool, redaction.items, review.rows])
   useEffect(() => {
     if (tool === 'redact') review.load()
   }, [tool])
@@ -571,7 +572,8 @@ export function Editor({
           bytes: output.bytes,
           depth: working.depth + 1,
           tool,
-          silenced: elsewhere.length > 0 && !redaction.comments,
+          silenced:
+            tool === 'redact' && review.rows.length > (redaction.comments ? elsewhere.length : 0),
           drafts: {
             ...baked?.drafts,
             turns: plan === empty ? undefined : { plan, history, saved },
@@ -701,17 +703,23 @@ export function Editor({
   }
   const redact = () => {
     void job('Reading pages', async () => {
-      await bake()
-      const result = await client.redact!.run(
-        doc.id,
-        plan,
-        redaction.payload(),
-        redaction.all,
-        redaction.comments,
-        setBusy,
-      )
-      setOutput(result)
-      setCompare(false)
+      redaction.freeze(true)
+      try {
+        await bake()
+        const result = await client.redact!.run(
+          doc.id,
+          plan,
+          redaction.payload(),
+          redaction.all,
+          redaction.comments,
+          setBusy,
+        )
+        setOutput(result)
+        setCompare(false)
+      } catch (e) {
+        redaction.freeze(false)
+        throw e
+      }
     })
   }
 
@@ -1049,23 +1057,21 @@ export function Editor({
     setPlan(last.was)
     setHistory(history.slice(0, -1))
   }
-  /** Take back the last thing people did, whatever it was. */
+  const [lastDraft] = [
+    { at: review.changedAt, undo: review.undo },
+    { at: marks.changedAt, undo: marks.undo },
+    { at: history.at(-1)?.at, undo },
+  ].sort((a, b) => (b.at ?? 0) - (a.at ?? 0))
+  const lastStep = rows.findLast((r) => r.part === 'tool')
+  /** Take back the last thing people did, whatever it was and wherever they are now. */
   const undoLast = () => {
     if (tool) {
       if (output) resetOutput()
       else if (tool === 'redact') redaction.undo()
       return
     }
-    if (review.active) return review.undo()
-    if (rotating) return undo()
-    const [last] = [
-      { at: review.changedAt, undo: review.undo },
-      { at: marks.changedAt, undo: marks.undo },
-      { at: history.at(-1)?.at, undo },
-    ].sort((a, b) => (b.at ?? 0) - (a.at ?? 0))
-    const step = rows.findLast((r) => r.part === 'tool')
-    if (last.at) last.undo()
-    else if (step) void takeBack(step)
+    if (lastDraft.at) lastDraft.undo()
+    else if (lastStep) void takeBack(lastStep)
   }
   const noteSaved = (id?: number) => {
     review.markSaved()
@@ -1991,17 +1997,26 @@ export function Editor({
         <CommentPanel
           draft={review}
           editable={canReview && !output}
+          undo={lastDraft.at || lastStep ? undoLast : undefined}
           close={() => (listing ? setListing(false) : review.done())}
         />
       )
-    if (beside === 'marks') return <MarkPanel draft={marks} close={marks.close} />
+    if (beside === 'marks')
+      return (
+        <MarkPanel
+          draft={marks}
+          undo={lastDraft.at || lastStep ? undoLast : undefined}
+          close={marks.close}
+        />
+      )
     if (beside === 'form') return <FormPanel draft={draft} close={draft.stop} />
     if (beside === 'rotate')
       return (
         <RotatePanel
-          {...{ all, setAll, rotate, undo }}
+          {...{ all, setAll, rotate }}
+          undo={undoLast}
           single={doc.pages === 1}
-          canUndo={history.length > 0}
+          canUndo={!!(lastDraft.at || lastStep)}
           reset={plan === empty ? undefined : () => turnTo(empty)}
           close={() => setRotating(false)}
         />

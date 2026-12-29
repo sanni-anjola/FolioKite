@@ -365,6 +365,59 @@ for (const way of ['Comment', 'Fill & Sign'])
     await expect(mode(page, 'Read')).toHaveAttribute('aria-pressed', 'true')
   })
 
+test('Undo follows that order inside every mode, by key and by button', async ({ page }) => {
+  await start(page)
+  const art = page.locator('.reviewArt')
+  const marks = page.locator('.pageMark')
+  await highlight(page)
+  await tick(page)
+  await highlight(page, 2)
+  await page.keyboard.press('ControlOrMeta+z')
+  await expect(art).toHaveCount(1)
+  // The tick is older than the second highlight, and newer than the first.
+  await page.keyboard.press('ControlOrMeta+z')
+  await expect(marks).toHaveCount(0)
+  await expect(art).toHaveCount(1)
+  await expect(mode(page, 'Comment')).toHaveAttribute('aria-pressed', 'true')
+  await page.keyboard.press('ControlOrMeta+z')
+  await expect(art).toHaveCount(0)
+  await expect(button(page, 'Undo annotation')).toBeDisabled()
+
+  await highlight(page)
+  await tick(page)
+  await button(page, 'Undo mark').click()
+  await expect(marks).toHaveCount(0)
+  await button(page, 'Undo mark').click()
+  await expect(art).toHaveCount(0)
+  await expect(button(page, 'Undo mark')).toBeDisabled()
+
+  // While people type, only their letters go.
+  await highlight(page)
+  await mode(page, 'Fill & Sign').click()
+  await button(page, 'Text').click()
+  const layer = (await page.locator('.mat .markLayer').boundingBox())!
+  await page.mouse.click(layer.x + layer.width * 0.5, layer.y + layer.height * 0.6)
+  await page.keyboard.type('Hello')
+  await page.keyboard.press('ControlOrMeta+z')
+  await expect(art).toHaveCount(1)
+})
+
+test('Undo inside a mode also takes back a finished tool', async ({ page }) => {
+  await start(page)
+  await highlight(page)
+  await crop(page)
+  await highlight(page)
+  await page.keyboard.press('ControlOrMeta+z')
+  await expect(page.locator('.reviewArt')).toHaveCount(0)
+  // Next comes the crop, and the highlight from before it is back.
+  await page.keyboard.press('ControlOrMeta+z')
+  await expect.poll(() => calls(page, 'undo_changes').then((c) => c.length)).toBe(1)
+  await ready(page)
+  await expect(page.locator('.reviewArt')).toHaveCount(1)
+  await page.keyboard.press('ControlOrMeta+z')
+  await expect(page.locator('.reviewArt')).toHaveCount(0)
+})
+
 test('undoing the last change gives the keys back to the page', async ({ page }) => {
   await start(page)
   await highlight(page)

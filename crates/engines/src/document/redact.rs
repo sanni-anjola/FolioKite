@@ -86,6 +86,8 @@ struct Picture {
 pub struct Job {
     plan: Rotation,
     comments: bool,
+    /// Pages whose picture must not show the comments that go.
+    silent: BTreeSet<u32>,
     scratch: tempfile::TempDir,
     /// The pages that become pictures, with their size and boxes.
     todo: BTreeMap<u32, ([f64; 2], Vec<Area>)>,
@@ -122,6 +124,25 @@ fn annotations<'a>(meta: &'a Value, page: &'a Value) -> Vec<&'a Value> {
         .as_array()
         .map(|list| list.iter().collect())
         .unwrap_or_default()
+}
+/// Annotations that are part of the page itself, like the answers in a form.
+/// Every other kind counts as a comment, also one that nobody has heard of.
+const PAGE: [&str; 9] = [
+    "/Widget",
+    "/Link",
+    "/Watermark",
+    "/PrinterMark",
+    "/TrapNet",
+    "/Screen",
+    "/Movie",
+    "/3D",
+    "/RichMedia",
+];
+fn is_comment(meta: &Value, annotation: &Value) -> bool {
+    let kind = resolve(meta, annotation)["/Subtype"]
+        .as_str()
+        .unwrap_or_default();
+    !PAGE.contains(&kind)
 }
 /// Whether a page may move over as it is.
 fn portable(meta: &Value, page: &Value) -> bool {
@@ -179,10 +200,19 @@ impl Document {
         // Without its list of layers, a page would show the ones it hides.
         let all = redaction.all || !root["/OCProperties"].is_null();
         let mut todo = BTreeMap::new();
+        let mut silent = BTreeSet::new();
         for (i, page) in meta["pages"].as_array().ok_or(INVALID)?.iter().enumerate() {
             let n = i as u32 + 1;
             let boxes = areas.remove(&n);
-            if all || boxes.is_some() || !portable(&meta, resolve(&meta, &page["object"])) {
+            let dict = resolve(&meta, &page["object"]);
+            if all || boxes.is_some() || !portable(&meta, dict) {
+                if (boxes.is_some() || !redaction.comments)
+                    && annotations(&meta, dict)
+                        .into_iter()
+                        .any(|a| is_comment(&meta, a))
+                {
+                    silent.insert(n);
+                }
                 let g = Geometry::new(&meta, page, 0)?;
                 let (w, h) = (g.w * g.unit, g.h * g.unit);
                 let size = if g.turns % 2 == 0 { [w, h] } else { [h, w] };
@@ -193,6 +223,7 @@ impl Document {
         let job = Job {
             plan,
             comments: redaction.comments,
+            silent,
             scratch: workspace::directory().map_err(|_| WRITE_ERROR)?,
             todo,
             done: BTreeMap::new(),
@@ -217,6 +248,64 @@ fn paint<P: image::Pixel<Subpixel = u8>>(
 }
 
 impl Job {
+    /// The page to make a picture of. Comments that go leave it here, because
+    /// nothing can take their words out of the pixels afterwards.
+    pub fn page(&self, doc: &Document, n: u32, cancel: &AtomicBool) -> Result<Vec<u8>> {
+        let whole = doc.for_render(n, cancel)?;
+        if !self.silent.contains(&n) {
+            return Ok(whole);
+        }
+        let from = self.scratch.path().join("page.pdf");
+        fs::write(&from, whole).map_err(|_| WRITE_ERROR)?;
+        let read = |path: &Path| -> Result<Value> {
+            let raw = run(
+                Command::new(&doc.engine)
+                    .args(["--json", "--json-key=qpdf", "--json-key=pages"])
+                    .arg(path),
+                8 << 20,
+                cancel,
+                90,
+                PICTURE,
+            )?;
+            serde_json::from_slice(&raw).map_err(|_| PICTURE.into())
+        };
+        let meta = read(&from)?;
+        let id = meta["pages"][0]["object"].as_str().ok_or(PICTURE)?;
+        let mut dict = resolve(&meta, &meta["pages"][0]["object"]).clone();
+        let rest: Vec<_> = annotations(&meta, &dict)
+            .into_iter()
+            .filter(|a| !is_comment(&meta, a))
+            .cloned()
+            .collect();
+        dict.as_object_mut()
+            .ok_or(PICTURE)?
+            .insert("/Annots".into(), Value::Array(rest));
+        let mut patch = Map::new();
+        patch.insert(format!("obj:{id}"), json!({"value": dict}));
+        let input = self.scratch.path().join("page.json");
+        self.write(&input, &json!({"qpdf": [meta["qpdf"][0], patch]}))?;
+        let to = self.scratch.path().join("silent.pdf");
+        let mut update = OsStr::new("--update-from-json=").to_os_string();
+        update.push(&input);
+        run(
+            Command::new(&doc.engine).arg(update).args([&from, &to]),
+            1024,
+            cancel,
+            90,
+            PICTURE,
+        )?;
+        let meta = read(&to)?;
+        let dict = resolve(&meta, &meta["pages"][0]["object"]);
+        if !dict.is_object()
+            || annotations(&meta, dict)
+                .into_iter()
+                .any(|a| is_comment(&meta, a))
+        {
+            return Err(PICTURE.into());
+        }
+        fs::read(&to).map_err(|_| PICTURE.into())
+    }
+
     /// The page as people see it, before any turn made in the app. The boxes
     /// are painted here, whatever the picture already shows.
     pub fn picture(

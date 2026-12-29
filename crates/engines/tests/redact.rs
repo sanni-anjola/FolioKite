@@ -224,11 +224,15 @@ fn picture(path: &Path, n: u32) -> Vec<u8> {
     );
     fs::read(base.with_extension("png")).unwrap()
 }
-fn redact(doc: &Document, source: &Path, order: Value, plan: Rotation) -> (Vec<u32>, Prepared) {
+fn redact(doc: &Document, order: Value, plan: Rotation) -> (Vec<u32>, Prepared) {
     let order: Redaction = serde_json::from_value(order).unwrap();
     let (mut job, pages) = doc.start_redaction(order, plan, &no()).unwrap();
+    let dir = tempfile::tempdir().unwrap();
     for &n in &pages {
-        job.picture(doc, n, &picture(source, n), &no()).unwrap();
+        // The app draws what the job gives it, never the document itself.
+        let page = dir.path().join("page.pdf");
+        fs::write(&page, job.page(doc, n, &no()).unwrap()).unwrap();
+        job.picture(doc, n, &picture(&page, 1), &no()).unwrap();
     }
     (pages, job.finish(doc, &no(), |_| {}).unwrap())
 }
@@ -331,7 +335,6 @@ fn nothing_of_the_secret_is_left() {
     assert!(!doc.repaired);
     let (pages, result) = redact(
         &doc,
-        &source,
         json!({"areas": boxes(), "all": false}),
         Rotation::default(),
     );
@@ -425,7 +428,7 @@ fn comments_on_other_pages_stay_only_on_request() {
     let doc = read(&source);
     let areas = json!([{"page": 1, "x": 0.1, "y": 0.1, "width": 0.8, "height": 0.2}]);
     let make = |order: Value, name: &str| {
-        let (pages, result) = redact(&doc, &source, order, Rotation::default());
+        let (pages, result) = redact(&doc, order, Rotation::default());
         assert_eq!(pages, [1]);
         let saved = dir.path().join(name);
         result.save(&doc, &saved, &no()).unwrap();
@@ -451,6 +454,76 @@ fn comments_on_other_pages_stay_only_on_request() {
     assert!(!traces(&kept).is_empty());
 }
 
+/// A text box from another app says the name in plain sight. Pages that become
+/// pictures must not carry it over as pixels.
+#[test]
+fn pictures_show_no_comment_that_goes() {
+    let dir = tempfile::tempdir().unwrap();
+    let look = |id: usize, color: &str| {
+        (
+            id,
+            stream(
+                "/Type /XObject /Subtype /Form /BBox [0 0 100 50]",
+                &format!("{color} rg 0 0 100 50 re f"),
+            ),
+        )
+    };
+    // Red is a text box, green something that no reader knows and blue the answer
+    // in a form, on both pages.
+    let annotations = "[<< /Type /Annot /Subtype /FreeText /F 4 /Rect [60 300 160 350] /Contents (Name) /DA (/F1 12 Tf) /AP << /N 7 0 R >> >> << /Type /Annot /Subtype /Unheard /F 4 /Rect [60 200 160 250] /AP << /N 9 0 R >> >> << /Type /Annot /Subtype /Widget /FT /Tx /T (field) /F 4 /Rect [200 300 300 350] /AP << /N 8 0 R >> >>]";
+    let page = format!(
+        "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 400 500] /Contents 5 0 R /Resources << >> /Annots {annotations} >>"
+    );
+    let mut raw = Raw::new();
+    raw.revise(
+        &[
+            (1, "<< /Type /Catalog /Pages 2 0 R >>".into()),
+            (2, "<< /Type /Pages /Count 2 /Kids [3 0 R 4 0 R] >>".into()),
+            (3, page.clone()),
+            (4, page),
+            (5, stream("", "0 0 0 rg 60 400 40 40 re f")),
+            look(7, "1 0 0"),
+            look(8, "0 0 1"),
+            look(9, "0 1 0"),
+        ],
+        10,
+        "",
+    );
+    let source = dir.path().join("boxes.pdf");
+    fs::write(&source, raw.data).unwrap();
+    let doc = read(&source);
+    let colors = |path: &Path, n| {
+        let image = image::load_from_memory(&picture(path, n))
+            .unwrap()
+            .into_rgb8();
+        let has = |test: fn(&[u8; 3]) -> bool| image.pixels().any(|p| test(&p.0));
+        (
+            has(|p| p[2] < 80 && (p[0] > 200) != (p[1] > 200)),
+            has(|p| p[2] > 200 && p[0] < 80 && p[1] < 80),
+        )
+    };
+    assert_eq!(colors(&source, 1), (true, true));
+    let areas = json!([{"page": 1, "x": 0.1, "y": 0.02, "width": 0.2, "height": 0.05}]);
+    // Whether every page becomes a picture, whether comments on other pages
+    // stay, and whether the text box shows on the second page.
+    for (all, comments, shown) in [
+        (true, false, false),
+        (true, true, true),
+        (false, false, false),
+        (false, true, true),
+    ] {
+        let order = json!({"areas": areas, "all": all, "comments": comments});
+        let (pages, result) = redact(&doc, order, Rotation::default());
+        // The field alone turns the second page into a picture.
+        assert_eq!(pages, [1, 2]);
+        let saved = dir.path().join(format!("{all}-{comments}.pdf"));
+        result.save(&doc, &saved, &no()).unwrap();
+        let what = format!("all {all}, comments {comments}");
+        assert_eq!(colors(&saved, 1), (false, true), "{what}");
+        assert_eq!(colors(&saved, 2), (shown, true), "{what}");
+    }
+}
+
 #[test]
 fn hidden_layers_turn_every_page_into_a_picture() {
     let dir = tempfile::tempdir().unwrap();
@@ -460,12 +533,7 @@ fn hidden_layers_turn_every_page_into_a_picture() {
         all: 1,
         ..Default::default()
     };
-    let (pages, result) = redact(
-        &doc,
-        &source,
-        json!({"areas": boxes(), "all": false}),
-        turned,
-    );
+    let (pages, result) = redact(&doc, json!({"areas": boxes(), "all": false}), turned);
     assert_eq!(pages, [1, 2, 3]);
     let saved = dir.path().join("saved.pdf");
     result.save(&doc, &saved, &no()).unwrap();
@@ -566,7 +634,7 @@ fn redaction_holds_with_other_changes_before_and_after_it() {
     assert_eq!(count(&marked), count(&source) + 1);
 
     let order = json!({"areas": boxes(), "all": false});
-    let (_, second) = redact(&first.pdf, &marked, order, plain());
+    let (_, second) = redact(&first.pdf, order, plain());
     assert!(second.pdf.is_redacted_copy());
     let numbers = json!({
         "kind": "number", "from": 1, "to": 3, "start": 1, "style": "plain",

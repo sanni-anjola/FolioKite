@@ -54,6 +54,8 @@ jobs:
       - run: node scripts/engine.mjs
       - if: runner.os != 'Windows'
         run: scripts/signatures/.venv/bin/python tests/m11/validate.py
+      - if: runner.os == 'Windows'
+        run: scripts/signatures/.venv/Scripts/python.exe tests/m11/validate.py
       - run: pnpm typecheck
       - if: runner.os == 'Linux'
         run: pnpm lint

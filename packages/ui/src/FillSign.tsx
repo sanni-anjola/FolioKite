@@ -215,12 +215,6 @@ export function useMarks(go: (page: number) => void) {
       return true
     }
     if (e.target instanceof HTMLInputElement && !(e.metaKey || e.ctrlKey)) return false
-    if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'z') {
-      if (editing !== undefined) return false
-      e.preventDefault()
-      undo()
-      return true
-    }
     if (!current || editing !== undefined) return false
     const d = e.shiftKey ? 10 : 1
     if (e.key === 'Delete' || e.key === 'Backspace') remove()
@@ -242,7 +236,6 @@ export function useMarks(go: (page: number) => void) {
     current,
     editing,
     error,
-    canUndo: !!history.length,
     /** When the change was made that undo takes back. */
     changedAt: history.at(-1)?.at,
     dirty: items !== saved && !!(items.length || saved.length),
@@ -302,7 +295,16 @@ export function useMarks(go: (page: number) => void) {
 
 type Draft = ReturnType<typeof useMarks>
 /** The tools for filling in and signing, in the panel beside the page. */
-export function MarkPanel({ draft, close }: { draft: Draft; close: () => void }) {
+export function MarkPanel({
+  draft,
+  undo,
+  close,
+}: {
+  draft: Draft
+  /** Takes back the last change, which can be from another tool. */
+  undo?: () => void
+  close: () => void
+}) {
   const m = draft.current
   const kind = m?.mark.kind
   return (
@@ -323,8 +325,8 @@ export function MarkPanel({ draft, close }: { draft: Draft; close: () => void })
         <button
           aria-label="Undo mark"
           title={hint('Undo', mod + ' Z')}
-          disabled={!draft.canUndo}
-          onClick={draft.undo}
+          disabled={!undo}
+          onClick={undo}
         >
           <Undo2 />
           Undo
