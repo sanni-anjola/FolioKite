@@ -4,7 +4,6 @@ import {
   Check,
   Copy,
   Minus,
-  MousePointer2,
   PenLine,
   Plus,
   Signature,
@@ -18,6 +17,8 @@ import {
 import type { PageMark } from '@foliokite/client'
 import type { Stamp } from './SignatureDialog'
 import { StampArt } from './StampArt'
+import { hint, mod } from './keys'
+import { PanelHead } from './ToolsPanel'
 import './fill-sign.css'
 
 type Tool = 'Text' | 'Date' | 'Tick' | 'Cross' | 'Signature' | 'Initials' | 'Stamp'
@@ -291,95 +292,88 @@ export function useMarks(go: (page: number) => void) {
 }
 
 type Draft = ReturnType<typeof useMarks>
-export function MarkDock({ draft }: { draft: Draft }) {
-  return (
-    <div className="dock" role="group" aria-label="Fill and sign tools">
-      {tools.map(([name, Icon]) => (
-        <button
-          key={name}
-          aria-pressed={draft.tool === name}
-          title={name === 'Signature' ? 'Add visible signature' : name}
-          onClick={() => draft.choose(name)}
-        >
-          <Icon />
-          {name}
-        </button>
-      ))}
-      <button
-        aria-label="Undo mark"
-        title="Undo mark"
-        disabled={!draft.canUndo}
-        onClick={draft.undo}
-      >
-        <Undo2 />
-        Undo
-      </button>
-    </div>
-  )
-}
-
-export function MarkContext({ draft }: { draft: Draft }) {
+/** The tools for filling in and signing, in the panel beside the page. */
+export function MarkPanel({ draft, close }: { draft: Draft; close: () => void }) {
   const m = draft.current
+  const kind = m?.mark.kind
   return (
-    <>
-      <div className="markContext">
-        {draft.error ? (
-          <span role="alert">{draft.error}</span>
-        ) : m ? (
-          <>
-            <span>Page {m.mark.page}</span>
-            {m.mark.kind === 'text' && (
-              <button className="toolBtn" onClick={() => draft.startText(m)}>
-                <PenLine />
-                Edit text
-              </button>
-            )}
-            <button
-              className="icon"
-              aria-label="Make smaller"
-              title="Make smaller"
-              onClick={() => draft.move(0, 0, 0.88)}
-            >
-              <Minus />
-            </button>
-            <button
-              className="icon"
-              aria-label="Make larger"
-              title="Make larger"
-              onClick={() => draft.move(0, 0, 1.14)}
-            >
-              <Plus />
-            </button>
-            {(m.mark.kind === 'image' || m.mark.kind === 'ink' || m.mark.kind === 'stamp') && (
-              <button className="toolBtn" onClick={draft.again}>
-                {m.mark.kind === 'stamp' ? <StampIcon /> : <Signature />}
-                Place again
-              </button>
-            )}
-            <button className="toolBtn" onClick={draft.duplicate}>
-              <Copy />
-              Duplicate
-            </button>
-            <button className="toolBtn" onClick={draft.remove}>
-              <Trash2 />
-              Delete
-            </button>
-          </>
-        ) : (
-          <span role="status">
-            <MousePointer2 />
-            {draft.tool
+    <section className="sizePanel" aria-label="Fill and sign">
+      <PanelHead title="Fill & Sign" label="Finish filling in" close={close} />
+      <div className="toolGrid" role="group" aria-label="Fill and sign tools">
+        {tools.map(([name, Icon]) => (
+          <button
+            key={name}
+            aria-pressed={draft.tool === name}
+            title={name === 'Signature' ? 'Add visible signature' : name}
+            onClick={() => draft.choose(name)}
+          >
+            <Icon />
+            {name}
+          </button>
+        ))}
+        <button
+          aria-label="Undo mark"
+          title={hint('Undo', mod + ' Z')}
+          disabled={!draft.canUndo}
+          onClick={draft.undo}
+        >
+          <Undo2 />
+          Undo
+        </button>
+      </div>
+      {draft.error ? (
+        <p role="alert">{draft.error}</p>
+      ) : (
+        <p className="kitHint" role="status">
+          {m
+            ? 'Drag to move it. Arrow keys move it a little at a time.'
+            : draft.tool
               ? 'Click the page to ' +
                 (draft.tool === 'Text'
                   ? 'start typing'
                   : 'place ' +
                     (draft.tool === 'Initials' ? 'your ' : 'a ') +
-                    draft.tool.toLowerCase())
-              : 'Choose a tool or select a mark to edit it'}
-          </span>
-        )}
-      </div>
-    </>
+                    draft.tool.toLowerCase()) +
+                '.'
+              : 'Choose a tool, or select a mark to change it.'}
+        </p>
+      )}
+      {m && (
+        <section className="markActions">
+          <h3>
+            {kind === 'image' || kind === 'ink' ? 'Signature' : kind} on page {m.mark.page}
+          </h3>
+          {kind === 'text' && (
+            <button className="toolRow" onClick={() => draft.startText(m)}>
+              <PenLine />
+              Edit text
+            </button>
+          )}
+          <button className="toolRow" onClick={() => draft.move(0, 0, 1.14)}>
+            <Plus />
+            Make larger
+          </button>
+          <button className="toolRow" onClick={() => draft.move(0, 0, 0.88)}>
+            <Minus />
+            Make smaller
+          </button>
+          {(kind === 'image' || kind === 'ink' || kind === 'stamp') && (
+            <button className="toolRow" onClick={draft.again}>
+              {kind === 'stamp' ? <StampIcon /> : <Signature />}
+              Place again
+            </button>
+          )}
+          <button className="toolRow" onClick={draft.duplicate}>
+            <Copy />
+            Duplicate
+          </button>
+          <button className="toolRow" onClick={draft.remove}>
+            <Trash2 />
+            Delete
+          </button>
+        </section>
+      )}
+    </section>
   )
 }
 

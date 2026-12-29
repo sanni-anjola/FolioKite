@@ -24,41 +24,45 @@
   outline: 1.5px dashed #19755f;
   outline-offset: 3px;
 }
-.reviewHint label {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  cursor: pointer;
-}
-.reviewHint input {
-  accent-color: var(--brand);
-}
-.readingWorkspace .comments {
-  width: clamp(225px, 23vw, 300px);
+.comments {
   display: flex;
   flex-direction: column;
+  overflow: hidden;
 }
-.comments h2 {
-  margin: 0 10px 0 16px;
-  flex-shrink: 0;
-  gap: 3px;
+.comments > * {
+  flex: none;
 }
-.comments h2 span {
-  margin: auto;
+.commentsHead {
+  display: flex;
+  align-items: center;
+  margin: 16px -8px 6px 0;
+  font-size: 13px;
+}
+.commentsHead h3 {
+  flex: 1;
+  margin: 0;
+}
+.commentsHead span {
+  margin-right: 6px;
+  color: var(--muted);
   white-space: nowrap;
 }
-.comments .icon {
-  width: 26px;
-  height: 26px;
+.comments .commentsHead .icon,
+.commentList .icon {
+  width: 28px;
+  height: 28px;
   padding: 4px;
 }
-.comments .icon svg {
+.commentsHead .icon svg,
+.commentList .icon svg {
   width: 16px;
 }
 .commentList {
   overflow: auto;
-  padding: 0 12px 14px;
+  margin: 0 -10px -24px;
+  padding: 0 10px 14px;
   flex: 1;
+  min-height: 0;
   font-size: 13px;
 }
 .commentList article {
@@ -163,12 +167,6 @@
   padding: 10px 14px;
   font-size: 14px;
 }
-@media (max-width: 890px) {
-  .reviewHint {
-    font-size: 12px;
-  }
-}
-
 .overlayFrame.reviewing {
   mix-blend-mode: multiply;
 }

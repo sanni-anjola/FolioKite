@@ -109,6 +109,8 @@ label.check input {
   accent-color: var(--brand);
 }
 label.check small {
+  display: block;
+  color: var(--muted);
   font-weight: 450;
   margin-top: 2px;
 }

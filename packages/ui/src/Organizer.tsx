@@ -19,7 +19,8 @@ import type { Client, DocumentInfo, Layout, PageRef, Rotation, Report } from '@f
 import { reveal } from './reveal'
 import { Sheet, useBox } from './Editor'
 import { Kite } from './Landscape'
-import { ModeSwitch, type Mode } from './Modes'
+import { mac } from './keys'
+import { ModeSwitch, ToolsButton, type Destination } from './Modes'
 import { sequence, describe, ranges, relocate, repairNote } from './pages'
 import './organizer.css'
 
@@ -30,7 +31,7 @@ interface Props {
   initial: { plan: Rotation; dirty: boolean; page: number; start?: OrganizerMode }
   blocked: boolean
   utilities: ReactNode
-  back: (next?: Mode) => void
+  back: (next?: Destination) => void
   home: () => void
   close: () => void
   alone: boolean
@@ -326,6 +327,10 @@ export function Organizer({
         else back()
       }
       if (e.ctrlKey || e.metaKey) {
+        if (e.key.toLowerCase() === 'k' && (mac ? e.metaKey : e.ctrlKey) && !doc.organize) {
+          e.preventDefault()
+          back('search')
+        }
         if (e.key === 'a') {
           e.preventDefault()
           choose(nums(pages.length))
@@ -383,6 +388,7 @@ export function Organizer({
         )}
         <div className="headerTools">
           {utilities}
+          {!doc.organize && <ToolsButton toggle={() => back('tools')} />}
           <button className="primary" onClick={() => add('picker')}>
             <FilePlus2 />
             Add files

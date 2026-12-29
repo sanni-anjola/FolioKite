@@ -1,7 +1,8 @@
 import { useState, type ReactNode } from 'react'
-import { CheckCircle2, X } from 'lucide-react'
+import { CheckCircle2 } from 'lucide-react'
 import type { Output } from '@foliokite/client'
 import { size } from './App'
+import { PanelHead } from './ToolsPanel'
 import './tools.css'
 
 /** The panel beside the page for one tool: its settings, then its result. */
@@ -27,12 +28,7 @@ export function ToolPanel({
 }) {
   return (
     <section className="sizePanel" aria-label={title}>
-      <div className="row">
-        <h2>{title}</h2>
-        <button className="icon" aria-label={'Close ' + title.toLowerCase()} onClick={close}>
-          <X />
-        </button>
-      </div>
+      <PanelHead title={title} close={close} />
       {output ? (
         <div className="resultInfo">
           <div className="success" role="status">

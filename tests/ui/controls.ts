@@ -2,13 +2,11 @@ import type { Page } from '@playwright/test'
 
 const button = (page: Page, name: string) => page.getByRole('button', { name, exact: true })
 
-/** Pick something from the Tools page. */
+/** Pick something from the tools beside the page. */
 export async function use(page: Page, tool: string) {
-  await button(page, 'Tools').click()
-  await page
-    .getByRole('region', { name: 'Tools' })
-    .getByRole('button', { name: tool, exact: true })
-    .click()
+  const tools = page.getByRole('region', { name: 'Tools', exact: true })
+  if (!(await tools.count())) await button(page, 'Tools').click()
+  await tools.getByRole('button', { name: tool, exact: true }).last().click()
 }
 /** Pick something from the View menu and close it again. */
 export async function look(page: Page, ...names: string[]) {

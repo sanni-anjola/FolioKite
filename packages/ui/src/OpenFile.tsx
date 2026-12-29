@@ -5,7 +5,7 @@ import type { Others } from './CompareFiles'
 import { confirmDiscard } from './confirm'
 import { Editor } from './Editor'
 import type { Paper } from './layout'
-import type { Mode } from './Modes'
+import type { Destination } from './Modes'
 import { Organizer, type OrganizerMode } from './Organizer'
 
 /** What the app may ask of an open file from outside. */
@@ -60,7 +60,7 @@ export function OpenFile({
   const [organizer, setOrganizer] = useState<
     { plan: Rotation; dirty: boolean; page: number; start?: OrganizerMode } | undefined
   >(doc.organize ? { plan: { all: 0, overrides: {} }, dirty: false, page: 1 } : undefined)
-  const [request, setRequest] = useState<Mode>()
+  const [request, setRequest] = useState<Destination>()
   const save = useRef<(() => Promise<boolean>) | null>(null)
   const drop = useRef<(() => void) | null>(null)
   const leave = useRef<(() => void) | null>(null)

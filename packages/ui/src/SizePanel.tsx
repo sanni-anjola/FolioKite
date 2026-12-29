@@ -1,7 +1,8 @@
 import { useState } from 'react'
-import { ArrowDown, Check, CheckCircle2, X } from 'lucide-react'
+import { ArrowDown, Check, CheckCircle2 } from 'lucide-react'
 import type { Analysis, Output, Profile, Task } from '@foliokite/client'
 import { size } from './App'
+import { PanelHead } from './ToolsPanel'
 
 const profiles: Profile[] = ['lossless', 'detail', 'balanced', 'compact']
 const labels = { lossless: 'Lossless', detail: 'Detail', balanced: 'Balanced', compact: 'Compact' }
@@ -70,12 +71,7 @@ export function SizePanel({
       : 'Image sizes or content vary. Check the actual size after processing.'
   return (
     <section className="sizePanel" aria-label={title}>
-      <div className="row">
-        <h2>{title}</h2>
-        <button className="icon" aria-label="Close size tools" onClick={close}>
-          <X />
-        </button>
-      </div>
+      <PanelHead title={title} label="Close size tools" close={close} />
       {output ? (
         <div className="resultInfo">
           <div className="success">

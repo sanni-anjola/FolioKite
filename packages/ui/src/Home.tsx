@@ -2,7 +2,7 @@ import { useState, type ReactNode } from 'react'
 import { ArrowRight, Files, FolderOpen, Images, LockKeyhole, X } from 'lucide-react'
 import type { Client, Shelf, Source } from '@foliokite/client'
 import { Kite, Landscape } from './Landscape'
-import { mod } from './App'
+import { mod } from './keys'
 import './home.css'
 
 const few = 4

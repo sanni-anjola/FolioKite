@@ -7,8 +7,6 @@
   font-size: 13px;
   margin: 0 10px;
 }
-.markContext,
-.markContext span,
 .signatureModes,
 .signatureActions,
 .signatureHint {
@@ -17,40 +15,9 @@
   justify-content: center;
   gap: 6px;
 }
-.markContext {
-  flex: none;
-  border-bottom: 1px solid var(--line);
-  font-size: 13px;
-}
-.markContext .toolBtn {
-  height: 32px;
-  font-size: 13px;
-  gap: 6px;
-  padding: 0 11px;
-}
-.markContext {
-  background: var(--accent);
-  color: var(--brand);
-}
-.markContext {
-  height: 36px;
-  font-weight: 550;
-}
-.markContext .icon {
-  width: 30px;
-  height: 30px;
-}
-.markContext .icon:hover,
-.markContext .toolBtn:hover {
-  background: var(--panel);
-}
-.markContext svg,
 .signatureHint svg {
   width: 16px;
   height: 16px;
-}
-.markContext span {
-  margin-right: 8px;
 }
 .markLayer,
 .markPlane {

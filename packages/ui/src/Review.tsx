@@ -19,7 +19,6 @@ import {
   ChevronUp,
   Trash2,
   MessageSquareText,
-  X,
 } from 'lucide-react'
 import type {
   Client,
@@ -33,14 +32,16 @@ import type {
 } from '@foliokite/client'
 import './review.css'
 import { reveal } from './reveal'
+import { hint, mod } from './keys'
+import { PanelHead } from './ToolsPanel'
 
 const tools = [
-  ['highlight', 'Highlight', Highlighter, 'Select text to highlight it. For scans, use Area.'],
-  ['underline', 'Underline', Underline, 'Select text to underline it.'],
-  ['strike', 'Strike-through', Strikethrough, 'Select text to strike it through.'],
-  ['area', 'Area', SquareDashed, 'Drag a highlight over any part of the page.'],
-  ['note', 'Note', StickyNote, 'Click anywhere to leave a sticky note.'],
-  ['ink', 'Draw', Pencil, 'Drag to draw. Each stroke can have a comment.'],
+  ['highlight', 'Highlight', Highlighter, 'Select text to highlight it. For scans, use Area.', 'H'],
+  ['underline', 'Underline', Underline, 'Select text to underline it.', 'U'],
+  ['strike', 'Strike-through', Strikethrough, 'Select text to strike it through.', ''],
+  ['area', 'Area', SquareDashed, 'Drag a highlight over any part of the page.', ''],
+  ['note', 'Note', StickyNote, 'Click anywhere to leave a sticky note.', 'N'],
+  ['ink', 'Draw', Pencil, 'Drag to draw. Each stroke can have a comment.', 'D'],
 ] as const
 type Tool = (typeof tools)[number][0]
 const colors: Record<string, RGB> = {
@@ -293,54 +294,58 @@ export function CommentDialog({ draft, entry }: { draft: Draft; entry: Entry }) 
   )
 }
 
-export function ReviewDock({ draft: d }: { draft: Draft }) {
+/** The tools for marking up, in the panel beside the page. */
+function ReviewKit({ draft: d }: { draft: Draft }) {
   return (
-    <div className="dock reviewDock" role="group" aria-label="Review tools">
-      {tools.map(([tool, name, Icon, hint]) => (
-        <button
-          key={tool}
-          aria-label={name}
-          aria-pressed={d.tool === tool}
-          title={hint}
-          onClick={() => d.choose(tool)}
-        >
-          <Icon />
-          {tool === 'strike' ? 'Strike' : name}
-        </button>
-      ))}
-      <div className="swatches" role="group" aria-label="Color">
-        {Object.entries(colors).map(([name, value]) => (
+    <>
+      <div className="toolGrid" role="group" aria-label="Review tools">
+        {tools.map(([tool, name, Icon, , key]) => (
           <button
-            className="swatch"
-            key={name}
-            title={name}
+            key={tool}
             aria-label={name}
-            aria-pressed={d.color === value}
-            onClick={() => d.tint(name)}
+            aria-pressed={d.tool === tool}
+            title={key ? hint(name, key) : name}
+            onClick={() => d.choose(tool)}
           >
-            <i style={{ background: rgb(value) }} />
+            <Icon />
+            {tool === 'strike' ? 'Strike' : name}
           </button>
         ))}
       </div>
-      <button
-        aria-label="Undo annotation"
-        title="Undo annotation"
-        disabled={!d.canUndo}
-        onClick={d.undo}
-      >
-        <Undo2 />
-        Undo
-      </button>
-    </div>
-  )
-}
-
-export function ReviewContext({ draft: d }: { draft: Draft }) {
-  return (
-    <div className="markContext reviewHint">
-      <span role="status">{d.error || tools.find(([id]) => id === d.tool)![3]}</span>
+      <div className="kitRow">
+        <div className="swatches" role="group" aria-label="Color">
+          {Object.entries(colors).map(([name, value]) => (
+            <button
+              className="swatch"
+              key={name}
+              title={name}
+              aria-label={name}
+              aria-pressed={d.color === value}
+              onClick={() => d.tint(name)}
+            >
+              <i style={{ background: rgb(value) }} />
+            </button>
+          ))}
+        </div>
+        <button
+          className="toolBtn"
+          aria-label="Undo annotation"
+          title={hint('Undo', mod + ' Z')}
+          disabled={!d.canUndo}
+          onClick={d.undo}
+        >
+          <Undo2 />
+          Undo
+        </button>
+      </div>
+      <p className="kitHint" role="status">
+        {d.error || tools.find(([id]) => id === d.tool)![3]}
+      </p>
       {d.canFlatten && (
-        <label title="Make new marks permanent in the saved copy. Existing comments stay editable.">
+        <label
+          className="check"
+          title="Make new marks permanent in the saved copy. Existing comments stay editable."
+        >
           <input
             type="checkbox"
             checked={d.flatten}
@@ -349,10 +354,11 @@ export function ReviewContext({ draft: d }: { draft: Draft }) {
           Flatten new marks
         </label>
       )}
-    </div>
+    </>
   )
 }
 
+/** Every comment in the document and, in Comment mode, the tools to add more. */
 export function CommentPanel({
   draft: d,
   editable,
@@ -373,18 +379,15 @@ export function CommentPanel({
     if (row) d.focus(row)
   }
   return (
-    <aside
-      className="comments"
-      aria-label="Comments"
-      onKeyDown={(e) => {
-        if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
-          e.preventDefault()
-          move(e.key === 'ArrowDown' ? 1 : -1)
-        }
-      }}
-    >
-      <h2>
-        Comments{' '}
+    <section className="sizePanel comments" aria-label="Comments">
+      <PanelHead
+        title={d.active ? 'Comment' : 'Comments'}
+        label={d.active ? 'Finish commenting' : 'Hide comments'}
+        close={close}
+      />
+      {d.active && <ReviewKit draft={d} />}
+      <div className="commentsHead">
+        <h3>In this document</h3>
         <span>
           {index >= 0 ? index + 1 + ' / ' : ''}
           {d.rows.length}
@@ -407,17 +410,26 @@ export function CommentPanel({
         >
           <ChevronDown />
         </button>
-        <button className="icon" title="Hide comments" aria-label="Hide comments" onClick={close}>
-          <X />
-        </button>
-      </h2>
-      <div className="commentList" ref={list} tabIndex={0}>
+      </div>
+      <div
+        className="commentList"
+        role="group"
+        aria-label="Comments in this document"
+        ref={list}
+        tabIndex={0}
+        onKeyDown={(e) => {
+          if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+            e.preventDefault()
+            move(e.key === 'ArrowDown' ? 1 : -1)
+          }
+        }}
+      >
         {d.loading && <p role="status">{d.loading}</p>}
         {!d.rows.length && !d.loading && (
           <div className="emptyComments">
             <MessageSquareText />
             <strong>No comments yet</strong>
-            <p>Choose Comment to highlight text, draw or add a note.</p>
+            <p>{d.active ? 'Highlight text, draw or add a note.' : 'Choose Comment to add one.'}</p>
           </div>
         )}
         {group > 0 && (
@@ -463,7 +475,7 @@ export function CommentPanel({
           </button>
         )}
       </div>
-    </aside>
+    </section>
   )
 }
 

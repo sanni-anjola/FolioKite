@@ -135,3 +135,18 @@ test('fields survive distant jumps, single page recycling and compact windows', 
     'Updated',
   )
 })
+
+test('the fields stand beside the form and lead to their place on the page', async ({ page }) => {
+  await start(page)
+  const panel = page.getByRole('region', { name: 'Fill in the form' })
+  const left = page.getByRole('button', { name: /required left/ })
+  const count = Number((await left.innerText()).split(' ')[0])
+  await expect(panel).toContainText(count + ' still to do')
+  const first = panel.getByRole('button', { name: /Required$/ }).first()
+  await first.click()
+  const field = page.locator('.pdfField:focus')
+  await expect(field).toHaveCount(1)
+  await page.keyboard.type('Ada')
+  await expect(panel).toContainText(count - 1 + ' still to do')
+  await expect(panel.locator('.done').first()).toBeVisible()
+})

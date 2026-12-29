@@ -200,3 +200,16 @@ test('a recovered file asks people to check its pages', async ({ page }) => {
   await page.getByText('Open PDF').click()
   await expect(page.getByRole('alert')).toContainText('Journal.pdf was damaged')
 })
+
+test('the search for tools opens from Pages, ready to type', async ({ page }) => {
+  await desktop(page)
+  await page.getByText('Open PDF').click()
+  await btn(page, 'Pages').click()
+  await expect(btn(page, 'Select page 1')).toBeVisible()
+  await page.keyboard.press('ControlOrMeta+k')
+  await expect(page.getByLabel('Search tools')).toBeFocused()
+  await btn(page, 'Pages').click()
+  await btn(page, 'Tools').click()
+  await expect(page.getByRole('region', { name: 'Tools', exact: true })).toBeVisible()
+  await expect(page.getByLabel('Search tools')).not.toBeFocused()
+})

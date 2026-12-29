@@ -13,7 +13,7 @@ import {
 import type { Bookmark, OutlineItem, Reader } from '@foliokite/client'
 import { reveal } from './reveal'
 import { matches, type Match } from './Reading'
-import { matchTools, type ToolGroup } from './ToolsPage'
+import { matchTools, type ToolGroup } from './ToolsPanel'
 import './search.css'
 
 const most = 10000

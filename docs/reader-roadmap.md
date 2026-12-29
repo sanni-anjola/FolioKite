@@ -11,20 +11,20 @@ Opening FolioKite without a file still goes to Home, with **Open PDF**, **Merge 
 ### One workspace
 
 ```text
-  ◆ application.pdf    [ Read  Comment  Fill & Sign  Pages  Tools ]    Find  Print  Save a copy
+  ◆ application.pdf    [ Read  Comment  Fill & Sign  Pages ]    Find  Print  Tools  Save a copy
  ──────────────────────────────────────────────────────────────────────────────────────────────
-  ☰ │ [ 1 ]    │            ┌────────────────────────────────────┐
-  ▤ │ [ 2 ]    │            │ Rental application                 │
-  ✎ │ [ 3 ]    │            │                                    │
-    │          │            │ Name    [                        ] │
-    │          │            │                                    │
-    │          │            │ □ I agree                          │
-    │          │            └────────────────────────────────────┘
-    │          │                ( ‹  2 / 8  ›   −  75% ⌃  + )
+  ☰ │ [ 1 ]    │    ┌────────────────────────────────────┐    │ Tools                  ×
+  ▤ │ [ 2 ]    │    │ Rental application                 │    │ [ What do you want… ⌘K ]
+  ✎ │ [ 3 ]    │    │                                    │    │
+    │          │    │ Name    [                        ] │    │ Highlight and comment  H
+    │          │    │                                    │    │ Fill in and sign       S
+    │          │    │ □ I agree                          │    │ Redact
+    │          │    └────────────────────────────────────┘    │ Compress
+    │          │        ( ‹  2 / 8  ›   −  75% ⌃  + )         │
 ```
 
-- Keep the page central. Collapse the navigation rail and hide tool settings until requested. Show a short reason when a document restricts an action.
-- Put what people do most in the top bar: **Read**, **Comment**, **Fill & Sign** and **Pages**. List everything on a searchable **Tools** page. Keep how the page looks in one View menu. Keep the current dedicated tool controls and result comparison where useful.
+- Keep the page central and never cover it with a list. The left side shows where people are: contents, thumbnails and bookmarks. The right side shows what they are doing: the list of tools, one tool, or Comment and Fill & Sign. Show a short reason when a document restricts an action.
+- Put what people do most in the top bar: **Read**, **Comment**, **Fill & Sign** and **Pages**. List everything in a searchable **Tools** panel beside the page. Keep how the page looks in one View menu. Keep the current dedicated tool controls and result comparison where useful.
 - Preserve page, scroll position, zoom and selection when entering or leaving a tool. Returning from a preview restores the working document. Never discard drafts when a dialog is canceled.
 - Separate temporary view rotation from changing saved page rotation. Reading, zooming and searching never mark a document as edited.
 - Open every file in its own tab with its own files, undo, drafts and unsaved state. Ask **Save a copy**, **Discard** or **Cancel** when closing an edited document. Run one job at a time across tabs. See [the notes](notes/tabs-and-recent-files.md).

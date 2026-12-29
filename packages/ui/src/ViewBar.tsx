@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { useEffect, useRef, useState, type ReactNode, type RefObject } from 'react'
 import {
   ArrowLeftToLine,
   ChevronLeft,
@@ -16,6 +16,7 @@ import {
   RotateCw,
   X,
 } from 'lucide-react'
+import { hint, letters, mod } from './keys'
 import { maxZoom, minZoom, nextZoom, type Paper, type View } from './layout'
 
 const fits = [
@@ -191,6 +192,7 @@ export function ViewBar({
   go,
   turn,
   back,
+  pageInput,
   open,
   setOpen,
   exitFull,
@@ -202,8 +204,9 @@ export function ViewBar({
   /** Whether the current row of pages is the first or the last one. */
   last: { start: boolean; end: boolean }
   go: (n: number) => void
-  turn: (direction: 1 | -1) => void
+  turn: (direction: 1 | -1) => unknown
   back?: () => void
+  pageInput: RefObject<HTMLInputElement | null>
   open: boolean
   setOpen: (open: boolean) => void
   /** Present in full screen. */
@@ -241,7 +244,7 @@ export function ViewBar({
         <button
           className="icon"
           aria-label="Previous page"
-          title="Previous page"
+          title={hint('Previous page', '←')}
           disabled={last.start}
           onClick={() => turn(-1)}
         >
@@ -249,7 +252,9 @@ export function ViewBar({
         </button>
         <label className="pageEntry">
           <input
+            ref={pageInput}
             aria-label="Page number"
+            title={letters.on ? hint('Go to page', 'G') : 'Go to page'}
             inputMode="numeric"
             style={{ width: String(pages).length + 1.2 + 'ch' }}
             value={input ?? page}
@@ -268,7 +273,7 @@ export function ViewBar({
         <button
           className="icon"
           aria-label="Next page"
-          title="Next page"
+          title={hint('Next page', '→')}
           disabled={last.end}
           onClick={() => turn(1)}
         >
@@ -278,7 +283,7 @@ export function ViewBar({
         <button
           className="icon"
           aria-label="Zoom out"
-          title="Zoom out"
+          title={hint('Zoom out', mod + ' −')}
           disabled={zoom <= minZoom}
           onClick={() => zoomTo(nextZoom(zoom, -1))}
         >
@@ -297,7 +302,7 @@ export function ViewBar({
         <button
           className="icon"
           aria-label="Zoom in"
-          title="Zoom in"
+          title={hint('Zoom in', mod + ' +')}
           disabled={zoom >= maxZoom}
           onClick={() => zoomTo(nextZoom(zoom, 1))}
         >

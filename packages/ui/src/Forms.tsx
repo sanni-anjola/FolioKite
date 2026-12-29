@@ -10,6 +10,7 @@ import { ArrowRight, Check, ClipboardPenLine, Undo2 } from 'lucide-react'
 import type { FormWidget, FormPage } from '@foliokite/client'
 import './forms.css'
 import { reveal } from './reveal'
+import { PanelHead } from './ToolsPanel'
 
 const same = (a: string[], b: string[]) => a.length === b.length && a.every((v, i) => v === b[i])
 const empty: FormWidget[] = []
@@ -157,6 +158,41 @@ export function FormBar({ draft, partial }: { draft: Draft; partial?: boolean })
   )
 }
 
+const most = 200
+/** The fields of a form as a list to work through. */
+export function FormPanel({ draft, close }: { draft: Draft; close: () => void }) {
+  const rows = useMemo(() => {
+    const seen = new Set<string>()
+    return draft.fields.flatMap((f, index) => {
+      if (f.readOnly || seen.has(f.name)) return []
+      seen.add(f.name)
+      const done = draft.get(index).some((v) => v.trim())
+      return [{ index, label: f.label || f.name, page: f.page, required: f.required, done }]
+    })
+  }, [draft.fields, draft.values])
+  // A long form shows what still has to be filled in.
+  const long = rows.length > most
+  const list = long ? rows.filter((r) => r.required && !r.done).slice(0, most) : rows
+  return (
+    <section className="sizePanel formPanel" aria-label="Fill in the form">
+      <PanelHead title="Fill & Sign" label="Finish filling in" close={close} />
+      <h3>{draft.remaining ? draft.remaining + ' still to do' : 'Nothing required is left'}</h3>
+      {list.map(({ index, label, page, required, done }) => (
+        <button
+          key={index}
+          className={done ? 'toolRow done' : 'toolRow'}
+          title={label}
+          onClick={() => draft.jump(index)}
+        >
+          <i>{done && <Check />}</i>
+          <span>{label}</span>
+          <small>{done ? 'Done' : required ? 'Required' : 'Page ' + page}</small>
+        </button>
+      ))}
+      {long && <p>Only required fields that are still empty are listed.</p>}
+    </section>
+  )
+}
 export function NextField({ draft }: { draft: Draft }) {
   if (!draft.active || !draft.remaining) return null
   return (

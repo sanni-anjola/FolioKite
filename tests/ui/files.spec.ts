@@ -404,7 +404,7 @@ for (const theme of ['light', 'dark'])
     await button(page, 'Find').click()
     await page.getByLabel('Find in document').fill('lantern')
     await expect(page.getByRole('region', { name: 'Search results' })).toBeVisible()
-    // The number on the button is part of its name.
-    await expect(page.getByRole('button', { name: /^Comments, \d+$/ })).toBeVisible()
+    // The number of comments is part of the name of the button.
+    await expect(page.getByRole('button', { name: /^Comment \d+ comments?$/ })).toBeVisible()
     await check()
   })

@@ -1,6 +1,6 @@
 import { test, expect, type Page } from '@playwright/test'
 import { readFileSync } from 'node:fs'
-import { look } from './controls'
+import { flaws, look } from './controls'
 
 const button = (page: Page, name: string) => page.getByRole('button', { name, exact: true })
 async function start(page: Page, large = false) {
@@ -147,7 +147,6 @@ test('area marks on a large scan, keyboard navigation to previous notes and boun
   if (process.env.M10_SHOTS) await page.screenshot({ path: 'tmp/m10/compact.png' })
   await button(page, 'Save flattened copy').click()
   expect(await page.evaluate(() => (window as any).saves[0].flatten)).toBe(true)
-  await page.getByRole('button', { name: /^Comments/ }).click()
   await page.locator('.commentList').focus()
   await page.keyboard.press('ArrowDown')
   await expect(page.getByLabel('Page number')).toHaveValue('10000')
@@ -262,3 +261,55 @@ test('saved comments ask once before the next kind of edit, unsaved ones can be 
   await expect(button(page, 'Save a copy')).toBeVisible()
   await expect(button(page, 'Save reviewed copy')).toHaveCount(0)
 })
+
+test('letters choose a comment tool and never put filled-in marks at risk', async ({ page }) => {
+  await start(page)
+  await button(page, 'Read').click()
+  await page.keyboard.press('u')
+  await expect(button(page, 'Underline')).toHaveAttribute('aria-pressed', 'true')
+  await page.keyboard.press('n')
+  await expect(button(page, 'Note')).toHaveAttribute('aria-pressed', 'true')
+  await page.keyboard.press('s')
+  await expect(button(page, 'Fill & Sign')).toHaveAttribute('aria-pressed', 'true')
+  await button(page, 'Tick').click()
+  const mark = (await page.locator('.mat .markLayer').boundingBox())!
+  await page.mouse.click(mark.x + mark.width / 2, mark.y + mark.height / 3)
+  await expect(page.locator('.pageMark')).toHaveCount(1)
+  let asked = 0
+  page.on('dialog', (d) => {
+    asked++
+    void d.dismiss()
+  })
+  await page.keyboard.press('h')
+  await expect(page.getByText(/Save your changes first/)).toBeVisible()
+  await expect(button(page, 'Fill & Sign')).toHaveAttribute('aria-pressed', 'true')
+  await expect(page.locator('.pageMark')).toHaveCount(1)
+  expect(asked).toBe(0)
+})
+
+for (const theme of ['light', 'dark'])
+  test(`the panels for comments and marks are accessible in ${theme}`, async ({ page }) => {
+    await page.addInitScript((theme) => (localStorage.theme = theme), theme)
+    await start(page)
+    await button(page, 'Area').click()
+    await drag(page)
+    await page.waitForTimeout(250)
+    expect(await flaws(page, '.sizePanel')).toEqual([])
+    await button(page, 'All tools').click()
+    await page.waitForTimeout(250)
+    expect(await flaws(page, '.sizePanel')).toEqual([])
+    // Reading the comments needs no tools for making more.
+    await page.getByRole('button', { name: 'Show comments', exact: true }).click()
+    await expect(page.locator('.commentList article')).toHaveCount(1)
+    await expect(button(page, 'Underline')).toHaveCount(0)
+    page.once('dialog', (d) => void d.accept())
+    await button(page, 'Fill & Sign').click()
+    await expect(button(page, 'Tick')).toBeVisible()
+    await page.waitForTimeout(250)
+    expect(await flaws(page, '.sizePanel')).toEqual([])
+    await page.keyboard.press('Escape')
+    await page.keyboard.press('Escape')
+    await page.keyboard.press('?')
+    await page.waitForTimeout(250)
+    expect(await flaws(page, '.shortcuts')).toEqual([])
+  })

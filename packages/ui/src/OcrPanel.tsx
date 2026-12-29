@@ -3,6 +3,7 @@ import { CheckCircle2, ChevronRight, ScanText, X } from 'lucide-react'
 import type { DocumentInfo, OcrSummary, OcrTools, Output, Rotation, Word } from '@foliokite/client'
 import { ranges } from './pages'
 import { size } from './App'
+import { PanelHead } from './ToolsPanel'
 import './ocr.css'
 
 interface Props {
@@ -163,12 +164,12 @@ export function OcrPanel({
   )
   return (
     <section className="sizePanel ocrPanel" aria-label="OCR">
-      <div className="row">
-        <h2>{output ? 'Review text' : 'Recognize text'}</h2>
-        <button className="icon" aria-label="Close OCR" disabled={running} onClick={close}>
-          <X />
-        </button>
-      </div>
+      <PanelHead
+        title={output ? 'Review text' : 'Recognize text'}
+        label="Close OCR"
+        close={close}
+        disabled={running}
+      />
       {running ? (
         <div role="status">
           <strong>{stopping ? 'Stopping OCR…' : status.stage}</strong>

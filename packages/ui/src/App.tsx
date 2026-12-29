@@ -18,25 +18,93 @@ import { TabStrip } from './Tabs'
 import { PasswordDialog } from './PasswordDialog'
 import { confirmDiscard } from './confirm'
 import { repairNote } from './pages'
+import { letters, mac, mod } from './keys'
 import '@fontsource-variable/dm-sans/index.css'
 import './styles.css'
 
-const mac = /Mac|iPhone|iPad/.test(navigator.platform)
-export const mod = mac ? '⌘' : 'Ctrl'
 export const size = (n: number) =>
   new Intl.NumberFormat(undefined, { maximumFractionDigits: 1 }).format(
     n >= 1e9 ? n / 1e9 : n >= 1e6 ? n / 1e6 : n / 1e3,
   ) + (n >= 1e9 ? ' GB' : n >= 1e6 ? ' MB' : ' KB')
 const message = (err: unknown) => (err instanceof Error ? err.message : String(err))
 
+const files: Keys = {
+  title: 'Files',
+  keys: [
+    ['Open PDF', mod + ' O'],
+    ['Close this file', mod + ' W'],
+    ['Next file', 'Ctrl Tab'],
+    ['Previous file', 'Ctrl Shift Tab'],
+    ['Save a copy', mod + ' S'],
+    ['Print', mod + ' P'],
+    ['Undo', mod + ' Z'],
+    ['This list', '?'],
+  ],
+}
+type Keys = { title: string; keys: [label: string, ...keys: string[]][] }
+const readingKeys: Keys[] = [
+  {
+    title: 'Move around',
+    keys: [
+      ['Next page', '→'],
+      ['Previous page', '←'],
+      ['Scroll', '↑', '↓'],
+      ['One screen on', 'Space'],
+      ['First and last page', 'Home', 'End'],
+      ['Go to a page', 'G'],
+      ['Find words', mod + ' F'],
+      ['Bookmark this page', mod + ' D'],
+    ],
+  },
+  {
+    title: 'Tools',
+    keys: [
+      ['Show or hide the tools', 'T'],
+      ['Find a tool by name', mod + ' K'],
+      ['Highlight', 'H'],
+      ['Underline', 'U'],
+      ['Note', 'N'],
+      ['Draw', 'D'],
+      ['Fill in and sign', 'S'],
+      ['Close what is open', 'Esc'],
+    ],
+  },
+  {
+    title: 'View',
+    keys: [
+      ['Zoom in and out', mod + ' +', mod + ' −'],
+      ['Fit page', mod + ' 0'],
+      ['Actual size', mod + ' 1'],
+      ['Fit width', mod + ' 2'],
+      ['Rotate the view', 'R'],
+      ['Reader mode', 'M'],
+    ],
+  },
+  files,
+]
+const organizingKeys: Keys[] = [
+  {
+    title: 'Pages',
+    keys: [
+      ['Select all pages', mod + ' A'],
+      ['Select a range', 'Shift + click'],
+      ['Export pages', mod + ' S'],
+      ['Clear selection or go back', 'Esc'],
+    ],
+  },
+  { ...files, keys: files.keys.filter(([label]) => label !== 'Save a copy' && label !== 'Print') },
+]
+
 function Shortcuts({ close, organizing }: { close: () => void; organizing: boolean }) {
   const dialog = useRef<HTMLDialogElement>(null)
+  const [single, setSingle] = useState(letters.on)
   useEffect(() => {
     dialog.current?.showModal()
   }, [])
   return (
     <dialog
       ref={dialog}
+      className="shortcuts"
       onClose={close}
       onClick={(e) => {
         if (e.target === dialog.current) close()
@@ -50,38 +118,42 @@ function Shortcuts({ close, organizing }: { close: () => void; organizing: boole
             <X />
           </button>
         </div>
-        {[
-          ['Open PDF', mod + ' O'],
-          ['Close this file', mod + ' W'],
-          ['Next / previous file', 'Ctrl Tab   Ctrl Shift Tab'],
-          ...(organizing
-            ? [
-                ['Select all pages', mod + ' A'],
-                ['Select a range', 'Shift + click'],
-              ]
-            : [
-                ['Find in document', mod + ' F'],
-                ['Bookmark this page', mod + ' D'],
-                ['Print', mod + ' P'],
-                ['Zoom in / out', mod + ' +   ' + mod + ' −'],
-                ['Fit page', mod + ' 0'],
-                ['Actual size', mod + ' 1'],
-                ['Fit width', mod + ' 2'],
-                ['Scroll', '↑   ↓   Space'],
-                ['Previous / next page', '←   →'],
-                ['First / last page', 'Home / End'],
-                ['Rotate the view', 'R'],
-              ]),
-          ['Undo', mod + ' Z'],
-          [organizing ? 'Export pages' : 'Save a copy', mod + ' S'],
-          [organizing ? 'Clear selection or go back' : 'Close the open tool or menu', 'Esc'],
-          ['Keyboard shortcuts', '?'],
-        ].map(([label, key]) => (
-          <div className="keyline row" key={key}>
-            {label}
-            <kbd>{key}</kbd>
-          </div>
-        ))}
+        <div className="keyGroups">
+          {(organizing ? organizingKeys : readingKeys).map(({ title, keys }) => (
+            <section key={title}>
+              <h3>{title}</h3>
+              {keys.map(([label, ...list]) => (
+                <div
+                  className={!single && /^[A-Z]$/.test(list[0]) ? 'keyline off' : 'keyline'}
+                  key={label}
+                >
+                  {label}
+                  <span>
+                    {list.map((key) => (
+                      <kbd key={key}>{key}</kbd>
+                    ))}
+                  </span>
+                </div>
+              ))}
+            </section>
+          ))}
+        </div>
+        {!organizing && (
+          <label className="check">
+            <input
+              type="checkbox"
+              checked={single}
+              onChange={(e) => {
+                letters.on = e.target.checked
+                setSingle(e.target.checked)
+              }}
+            />
+            <span>
+              Use single letters as shortcuts
+              <small>Turn this off if you control the computer with your voice.</small>
+            </span>
+          </label>
+        )}
       </section>
     </dialog>
   )

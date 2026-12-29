@@ -16,7 +16,7 @@ import {
   LayoutGrid,
   LoaderCircle,
   LockKeyhole,
-  MessageSquareText,
+  MessagesSquare,
   Minimize2,
   Printer,
   RotateCcw,
@@ -74,26 +74,20 @@ import './reader.css'
 import { Certificates } from './Certificates'
 import { PasswordDialog } from './PasswordDialog'
 import { size } from './App'
-import { FormBar, FormLayer, NextField, useFormDraft } from './Forms'
-import { useMarks, MarkContext, MarkDock, MarkLayer } from './FillSign'
+import { FormBar, FormLayer, FormPanel, NextField, useFormDraft } from './Forms'
+import { useMarks, MarkLayer, MarkPanel } from './FillSign'
 import { SignatureDialog } from './SignatureDialog'
 import { StampDialog } from './StampDialog'
 import { CropLayer, CropPanel, useCrop } from './Crop'
 import { NumberLayer, NumberPanel, type Numbers } from './Numbers'
 import { RedactLayer, RedactPanel, useRedaction } from './Redact'
-import {
-  useReview,
-  CommentDialog,
-  CommentPanel,
-  ReviewContext,
-  ReviewDock,
-  ReviewLayer,
-} from './Review'
+import { useReview, CommentDialog, CommentPanel, ReviewLayer } from './Review'
 import { useGestures } from './gestures'
 import { Kite } from './Landscape'
-import { ModeSwitch, type Mode } from './Modes'
+import { hint, letters, mac, mod } from './keys'
+import { ModeSwitch, ToolsButton, type Destination, type Mode } from './Modes'
 import type { OrganizerMode } from './Organizer'
-import { ToolsPage, type Tool, type ToolGroup } from './ToolsPage'
+import { AllTools, PanelHead, ToolsPanel, type Tool, type ToolGroup } from './ToolsPanel'
 import { ViewBar } from './ViewBar'
 import { ReaderMode } from './ReaderMode'
 import { CompareFiles, type Others } from './CompareFiles'
@@ -131,7 +125,7 @@ type Props = Source & {
   setBusy: (stage: string) => void
   notify: (text: string) => void
   /** A mode picked while the page organizer was open. */
-  request?: Mode
+  request?: Destination
   requested: () => void
   paper: Paper
   setPaper: (paper: Paper) => void
@@ -361,7 +355,8 @@ export function Sheet({
 const empty: Rotation = { all: 0, overrides: {} }
 const angle = (p: Rotation, n: number) => p.overrides[n] ?? p.all
 const step = 160
-type Panel = 'contents' | 'thumbs' | 'bookmarks' | 'comments'
+const oneKind = 'Save your changes first. One copy holds comments or filled-in marks, not both.'
+type Panel = 'contents' | 'thumbs' | 'bookmarks'
 export function Editor({
   client,
   doc,
@@ -395,6 +390,18 @@ export function Editor({
     window.innerWidth >= 1000 ? 'thumbs' : undefined,
   )
   const [menu, setMenu] = useState(false)
+  /** The comments without the tools to add more. */
+  const [listing, setListing] = useState(false)
+  const toolSearch = useRef<HTMLInputElement>(null)
+  const [sought, seek] = useState(0)
+  const pageInput = useRef<HTMLInputElement>(null)
+  const [learned, setLearned] = useState(false)
+  /** People know the keys now, so stop telling them. */
+  const learn = () => {
+    if (learned) return
+    localStorage.keysSeen = 'yes'
+    setLearned(true)
+  }
   const [full, setFull] = useState(false)
   /** The document as plain text, on its own or read out. */
   const [reading, setReading] = useState<{ listen: boolean }>()
@@ -472,7 +479,6 @@ export function Editor({
     return true
   }
   const openTool = (next: NonNullable<typeof tool>) => {
-    if (window.innerWidth < 1100) setPanel(undefined)
     if (next === 'compress' && !analysis) {
       void job('Analyzing PDF', async () => {
         setAnalysis(await client.sizes!.analyze(doc.id))
@@ -595,7 +601,6 @@ export function Editor({
     setMatch(undefined)
   }
   const find = () => {
-    setBrowsing(false)
     setFinding(true)
     findInput.current?.select()
   }
@@ -642,8 +647,17 @@ export function Editor({
   const row = geometry.row(page)
   const turn = (direction: 1 | -1, land?: 'end') => {
     const next = row + direction
-    if (next >= 0 && next < geometry.rows) go(geometry.first(next), land)
+    if (next < 0 || next >= geometry.rows) return false
+    go(geometry.first(next), land)
+    return true
   }
+  // Past the right edge of a large page comes the left edge of the next one.
+  const arrive = useRef<1 | -1>(undefined)
+  useLayoutEffect(() => {
+    const el = stage.current
+    if (el && arrive.current) el.scrollLeft = arrive.current > 0 ? 0 : el.scrollWidth
+    arrive.current = undefined
+  }, [jump])
   useGestures(stage, {
     paged: view.paged,
     zoom,
@@ -652,6 +666,11 @@ export function Editor({
   })
 
   const [comparing, setComparing] = useState(false)
+  const showComments = () => {
+    review.load()
+    setBrowsing(false)
+    setListing(true)
+  }
   const compareWith = async () => {
     if (!(await settle('read'))) return
     closeFind()
@@ -666,7 +685,6 @@ export function Editor({
   const showFull = (on: boolean) => {
     setMenu(false)
     setFull(on)
-    if (on) setBrowsing(false)
     // Without the window's help the page still gets all the space there is.
     void client.fullScreen?.set(on).catch(() => {})
   }
@@ -736,6 +754,7 @@ export function Editor({
     if (review.active) review.done()
     if (draft.active) draft.stop()
     setBrowsing(false)
+    setListing(false)
     setRotating(false)
     setMenu(false)
     return true
@@ -766,53 +785,77 @@ export function Editor({
       notify(why)
       return
     }
-    if (next === 'tools') {
-      if (review.active) review.done()
-      if (marks.active) marks.close()
-      if (draft.active) draft.stop()
-      if (finding) closeFind()
-      setMenu(false)
-      setRotating(false)
-      setBrowsing(!browsing)
-      return
-    }
+    if (next === 'tools') return showTools()
     if (next === mode || !(await settle(next))) return
-    if (next === 'comment') {
-      review.start()
-      if (window.innerWidth >= 1100 && panel !== 'comments') {
-        before.current = { panel }
-        setPanel('comments')
-      }
-    }
+    if (next === 'comment') review.start()
     if (next === 'fill' && fields) draft.start()
-    else if (next === 'fill') {
-      if (window.innerWidth < 1000) setPanel(undefined)
-      marks.start()
-    }
+    else if (next === 'fill') marks.start()
     if (next === 'pages') organize!(plan, plan !== saved, page, start)
   }
-  // Comments opened along with the mode. Close them with it as well.
-  const before = useRef<{ panel?: Panel }>(undefined)
+  /** List the tools beside the page, leaving whatever was open there. */
+  const showTools = async (type = false) => {
+    if (ocrRunning || (tool && !(await closeTool()))) return
+    if (review.active) review.done()
+    if (marks.active) marks.close()
+    if (draft.active) draft.stop()
+    setMenu(false)
+    setListing(false)
+    setRotating(false)
+    setBrowsing(true)
+    if (type) seek((n) => n + 1)
+  }
+  const inTools = browsing || rotating || !!tool
+  const toggleTools = () => (browsing ? setBrowsing(false) : void showTools())
+  // The page keeps the keyboard unless people ask to type the name of a tool.
+  useEffect(() => {
+    if (!sought) return
+    toolSearch.current?.focus()
+    toolSearch.current?.select()
+  }, [sought])
+
+  // The right side holds what people are doing, one thing at a time.
+  const beside = tool
+    ? 'tool'
+    : browsing
+      ? 'tools'
+      : listing
+        ? 'comments'
+        : rotating
+          ? 'rotate'
+          : review.active
+            ? 'comments'
+            : marks.active
+              ? 'marks'
+              : draft.active
+                ? 'form'
+                : undefined
+  // A small window has no room for both sides. The left one makes way and
+  // comes back afterwards, unless people opened it again themselves.
+  const before = useRef<Panel>(undefined)
   const openPanel = (next?: Panel) => {
     before.current = undefined
     setPanel(next)
-    if (next === 'comments') review.load()
   }
-  useEffect(() => {
-    if (review.active || !before.current) return
-    setPanel(before.current.panel)
-    before.current = undefined
-  }, [review.active])
+  useLayoutEffect(() => {
+    if (beside && panel && window.innerWidth < 1100) {
+      before.current = panel
+      setPanel(undefined)
+    } else if (!beside && before.current) {
+      setPanel(before.current)
+      before.current = undefined
+    }
+  }, [!beside])
   useEffect(() => {
     if (!request) return
     requested()
-    void enter(request)
+    void (request === 'search' ? showTools(true) : enter(request))
   }, [request])
-  // Run something from the Tools page.
-  const use = async (action: () => void, needsClean = true) => {
+  /** Run something from the list of tools. A dialog leaves the list open. */
+  const use = async (action: () => void, dialog = false) => {
     if (tool && !(await closeTool())) return
-    if (needsClean && !(await release())) return
-    setBrowsing(false)
+    if (!(await release())) return
+    if (!dialog) setBrowsing(false)
+    setListing(false)
     action()
   }
 
@@ -901,12 +944,17 @@ export function Editor({
   function travelKey(e: KeyboardEvent) {
     const el = stage.current!
     const target = e.target as HTMLElement
-    if (browsing || target.closest('aside, dialog, [role=dialog], .sizePanel')) return false
+    if (target.closest('dialog, [role=dialog]')) return false
     // A button that was clicked keeps the focus. Space presses it again only for
     // people who came to it with the keyboard.
-    const control = target.closest('button, a, summary, [tabindex="0"]:not(.stage)')
+    const control = target.closest('button, a, summary, input, [tabindex="0"]:not(.stage)')
     const button = control && control !== clicked.current
-    const over = el.scrollWidth > el.clientWidth + 1
+    const sideways = e.key === 'ArrowLeft' || e.key === 'ArrowRight'
+    // Left and right turn the page from everywhere. The other keys scroll a
+    // panel when that is where people are.
+    if (!sideways && button && control.closest('aside, .sizePanel')) return false
+    // The layout knows. The element is a step behind while a panel opens.
+    const over = layout.width > box.width + 1
     const fits = geometry.rowHeight(row) <= el.clientHeight - 20
     const move = (direction: 1 | -1, by: number) => {
       const edge =
@@ -921,11 +969,41 @@ export function Editor({
       const direction = e.shiftKey ? -1 : 1
       if (fits) turn(direction)
       else move(direction, most)
-    } else if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') {
+    } else if (sideways) {
       const direction = e.key === 'ArrowLeft' ? -1 : 1
-      if (over) el.scrollBy({ left: direction * 80 })
-      else turn(direction)
+      const edge =
+        direction > 0 ? el.scrollLeft + el.clientWidth >= el.scrollWidth - 2 : el.scrollLeft <= 1
+      if (over && !edge) el.scrollBy({ left: direction * 80 })
+      // Holding the key down stops at the edge of a page that is zoomed in.
+      else if (!over) turn(direction)
+      else if (!e.repeat && turn(direction)) arrive.current = direction
     } else return false
+    return true
+  }
+  /** One letter for each of the things people do most. */
+  function letterKey(e: KeyboardEvent) {
+    const key = e.key.toLowerCase()
+    if (!letters.on || e.repeat || e.shiftKey) return false
+    if (key === 'r') {
+      turnView()
+      return true
+    }
+    if (key === 'g') {
+      pageInput.current?.focus()
+      return true
+    }
+    if (full || tool || rotating || ocrRunning) return false
+    const mark = ({ h: 'highlight', u: 'underline', n: 'note', d: 'ink' } as const)[key]
+    if (mark && !hiddenModes.includes('comment')) {
+      // A stray key must never lead to a question about losing work.
+      if (marks.has || marks.dirty) notify(oneKind)
+      else void enter('comment').then(() => canReview && review.choose(mark))
+    } else if (key === 's' && !hiddenModes.includes('fill')) {
+      if (review.has || review.dirty) notify(oneKind)
+      else void enter('fill')
+    } else if (key === 'm' && canCopy) void read()
+    else if (key === 't') toggleTools()
+    else return false
     return true
   }
   function escape() {
@@ -934,7 +1012,13 @@ export function Editor({
     else if (marks.active && (marks.tool || marks.current || marks.editing !== undefined))
       return false
     else if (full) showFull(false)
-    else if (browsing) setBrowsing(false)
+    else if (tool) {
+      if (ocrRunning) return false
+      const field = document.activeElement
+      if (field instanceof HTMLInputElement && field.closest('.sizePanel')) field.blur()
+      else void closeTool()
+    } else if (browsing) setBrowsing(false)
+    else if (listing) setListing(false)
     else if (rotating) setRotating(false)
     else if (review.active) review.done()
     else if (draft.active) draft.stop()
@@ -954,8 +1038,9 @@ export function Editor({
         e.defaultPrevented
       )
         return
+      const tick = e.target instanceof HTMLInputElement && e.target.type === 'checkbox'
       const typing =
-        e.target instanceof HTMLInputElement ||
+        (e.target instanceof HTMLInputElement && !(tick && !e.target.closest('.formLayer'))) ||
         e.target instanceof HTMLSelectElement ||
         e.target instanceof HTMLTextAreaElement
       const command = e.metaKey || e.ctrlKey
@@ -967,17 +1052,6 @@ export function Editor({
         return
       }
       if (marks.key(e)) return
-      if (
-        review.active &&
-        command &&
-        letter === 'z' &&
-        e.target instanceof HTMLInputElement &&
-        e.target.type === 'checkbox'
-      ) {
-        e.preventDefault()
-        review.undo()
-        return
-      }
       if (command && !e.altKey) {
         const zooms: Record<string, () => void> = {
           '=': () => zoomTo(nextZoom(zoom, 1)),
@@ -990,6 +1064,13 @@ export function Editor({
         if (Object.hasOwn(zooms, e.key)) {
           e.preventDefault()
           zooms[e.key]()
+          return
+        }
+        // On a Mac, Control K deletes the rest of a line in a text field.
+        if (letter === 'k' && (mac ? e.metaKey : e.ctrlKey)) {
+          e.preventDefault()
+          if (full) showFull(false)
+          void showTools(true)
           return
         }
         if (letter === 'f') {
@@ -1038,14 +1119,17 @@ export function Editor({
         } else if (e.key === 'PageUp' || e.key === 'PageDown') {
           e.preventDefault()
           turn(e.key === 'PageUp' ? -1 : 1)
-        } else if (letter === 'r') turnView()
-        else if (travelKey(e)) e.preventDefault()
+        } else if (travelKey(e)) {
+          e.preventDefault()
+          if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') learn()
+        } else if (letterKey(e)) e.preventDefault()
       }
     }
     window.addEventListener('keydown', key, true)
     return () => window.removeEventListener('keydown', key, true)
   })
 
+  const quick = letters.on
   const groups: ToolGroup[] = [
     {
       title: 'Read and mark up',
@@ -1056,6 +1140,8 @@ export function Editor({
           note: 'Highlight, underline, draw, add notes',
           also: 'review annotate strike markup',
           icon: Highlighter,
+          key: quick ? 'H' : undefined,
+          short: 'Highlight',
           why: blockedModes.comment,
           run: () => void enter('comment'),
         },
@@ -1065,15 +1151,27 @@ export function Editor({
           note: 'Type, tick, date and add your signature',
           also: 'form signature initials text',
           icon: Signature,
+          key: quick ? 'S' : undefined,
+          short: 'Sign',
           why: blockedModes.fill,
           run: () => void enter('fill'),
         },
+        client.comments &&
+          editable && {
+            id: 'comments',
+            name: 'Show comments',
+            note: 'Read every comment and go to its page',
+            also: 'list notes review annotations',
+            icon: MessagesSquare,
+            run: showComments,
+          },
         canCopy && {
           id: 'reader',
           name: 'Reader mode',
           note: 'Large, calm text without page layout',
           also: 'reflow focus font size text only',
           icon: BookOpenText,
+          key: quick ? 'M' : undefined,
           run: () => void read(),
         },
         canCopy && {
@@ -1098,6 +1196,7 @@ export function Editor({
           name: 'Search',
           note: 'Find words in this document',
           icon: Search,
+          key: mod + ' F',
           run: find,
         },
         client.saveMarks &&
@@ -1115,11 +1214,9 @@ export function Editor({
           name: 'Print document',
           note: 'Choose pages, paper and scale',
           icon: Printer,
+          key: mod + ' P',
           why: whyNotPrint,
-          run: () => {
-            setBrowsing(false)
-            setPrinting(true)
-          },
+          run: () => setPrinting(true),
         },
       ],
     },
@@ -1233,7 +1330,7 @@ export function Editor({
               : 'Sign with a digital ID or check signatures',
             also: 'certificate id sign',
             icon: FileBadge,
-            run: () => void use(() => showCertificates(true)),
+            run: () => void use(() => showCertificates(true), true),
           },
         client.redact && {
           id: 'redact',
@@ -1252,7 +1349,7 @@ export function Editor({
             also: 'password encrypt lock',
             icon: ShieldCheck,
             why: doc.readOnly ? locked : undefined,
-            run: () => void use(() => setProtecting(true)),
+            run: () => void use(() => setProtecting(true), true),
           },
         client.passwords &&
           doc.permissions?.lockable && {
@@ -1289,16 +1386,14 @@ export function Editor({
   // Pick colors and place text on the page as it will be saved.
   const plain = marking || reviewing || draft.active || hasChanges || !!tool || !!output || rotating
   const shade = plain ? 'original' : paper
-  const docked = !full && !browsing && (review.active || marks.active)
   const rail = [
     { id: 'contents', name: 'Contents', icon: TableOfContents },
     { id: 'thumbs', name: 'Page thumbnails', icon: GalleryVertical },
     ...(bookmarks.on ? [{ id: 'bookmarks', name: 'Bookmarks', icon: Bookmark } as const] : []),
-    ...(client.comments && editable
-      ? [{ id: 'comments', name: 'Comments', icon: MessageSquareText } as const]
-      : []),
   ] as { id: Panel; name: string; icon: LucideIcon }[]
   const side = full ? undefined : panel
+  const hinting =
+    !learned && !localStorage.keysSeen && mode === 'read' && doc.pages > 1 && !finding && !full
 
   return (
     <>
@@ -1334,7 +1429,9 @@ export function Editor({
             )}
           </div>
           <ModeSwitch
-            mode={mode}
+            // The tools stand beside the page, so people are still reading it.
+            mode={mode === 'tools' ? 'read' : mode}
+            comments={review.rows.length}
             pick={(next) => void enter(next)}
             hidden={hiddenModes}
             blocked={blockedModes}
@@ -1344,7 +1441,7 @@ export function Editor({
             {canCopy && (
               <button
                 className="icon"
-                title="Find in document"
+                title={hint('Find in document', mod + ' F')}
                 aria-label="Find"
                 aria-pressed={finding}
                 onClick={() => (finding ? closeFind() : find())}
@@ -1355,7 +1452,7 @@ export function Editor({
             {(canPrint || ((fields || marking || reviewing) && client.print)) && (
               <button
                 className="icon"
-                title={whyNotPrint ?? 'Print'}
+                title={whyNotPrint ?? hint('Print', mod + ' P')}
                 aria-label="Print"
                 disabled={ocrRunning || !canPrint}
                 onClick={() => setPrinting(true)}
@@ -1364,6 +1461,7 @@ export function Editor({
               </button>
             )}
             {utilities}
+            <ToolsButton open={inTools} disabled={ocrRunning} toggle={toggleTools} />
             {(fields || !doc.readOnly) && (
               <button
                 className={dirty ? 'primary' : 'primary quiet'}
@@ -1467,30 +1565,19 @@ export function Editor({
       <main className={'workspace readingWorkspace' + (full ? ' fullView' : '')} inert={away}>
         {!full && (
           <div className="rail" role="group" aria-label="Side panels">
-            {rail.map(({ id, name, icon: Icon }) => {
-              const count = id === 'comments' ? review.rows.length : 0
-              return (
-                <button
-                  key={id}
-                  className="icon"
-                  aria-label={count ? name + ', ' + count : name}
-                  title={name}
-                  aria-pressed={panel === id}
-                  onClick={() => openPanel(panel === id ? undefined : id)}
-                >
-                  <Icon />
-                  {count > 0 && <small aria-hidden>{count}</small>}
-                </button>
-              )
-            })}
+            {rail.map(({ id, name, icon: Icon }) => (
+              <button
+                key={id}
+                className="icon"
+                aria-label={name}
+                title={name}
+                aria-pressed={panel === id}
+                onClick={() => openPanel(panel === id ? undefined : id)}
+              >
+                <Icon />
+              </button>
+            ))}
           </div>
-        )}
-        {side === 'comments' && (
-          <CommentPanel
-            draft={review}
-            editable={canReview && !tool && !output && !marking}
-            close={() => openPanel()}
-          />
         )}
         {side === 'bookmarks' && (
           <BookmarkPanel bookmarks={bookmarks} page={page} go={(n) => void navigate(n)} />
@@ -1580,8 +1667,6 @@ export function Editor({
           {!full && fields && (
             <FormBar draft={draft} partial={!!doc.readOnly?.includes('some fields')} />
           )}
-          {docked && review.active && <ReviewContext draft={review} />}
-          {docked && marks.active && <MarkContext draft={marks} />}
           {!full && (ocrRunning || output) && (
             <div className="resultBar">
               {ocrRunning ? (
@@ -1600,67 +1685,7 @@ export function Editor({
               )}
             </div>
           )}
-          {!full && rotating && (
-            <div className="rotationBar">
-              <strong>Rotate pages</strong>
-              <div className="scope">
-                <button aria-pressed={!all} onClick={() => setAll(false)}>
-                  This page
-                </button>
-                <button aria-pressed={all} onClick={() => setAll(true)}>
-                  All pages
-                </button>
-              </div>
-              <button
-                className="icon"
-                aria-label="Rotate left"
-                title="Rotate left"
-                onClick={() => rotate(3)}
-              >
-                <RotateCcw />
-              </button>
-              <button
-                className="icon"
-                aria-label="Rotate right"
-                title="Rotate right"
-                onClick={() => rotate(1)}
-              >
-                <RotateCw />
-              </button>
-              <span className="divider" />
-              <button
-                className="icon"
-                aria-label="Undo"
-                title="Undo"
-                disabled={history.length <= 1}
-                onClick={undo}
-              >
-                <Undo2 />
-              </button>
-              <button
-                className="reset"
-                disabled={plan === empty}
-                onClick={() => setHistory((h) => [...h.slice(-49), empty])}
-              >
-                Reset
-              </button>
-              <button
-                className="icon"
-                aria-label="Close rotation controls"
-                onClick={() => setRotating(false)}
-              >
-                <X />
-              </button>
-            </div>
-          )}
-          <div
-            className={
-              'stageArea' +
-              (docked ? ' docked' : '') +
-              (rotating && !all && view.columns > 1 ? ' pickPage' : '')
-            }
-            inert={browsing}
-          >
+          <div className={'stageArea' + (rotating && !all && view.columns > 1 ? ' pickPage' : '')}>
             {finding && (
               <FindBar
                 input={findInput}
@@ -1670,7 +1695,7 @@ export function Editor({
                 loadRemarks={() => client.comments && editable && review.load()}
                 openRemark={(id) => {
                   const row = review.rows.find((r) => r.id === id)
-                  openPanel('comments')
+                  if (!review.active) showComments()
                   if (row) review.focus(row)
                 }}
                 bookmarks={bookmarks.list}
@@ -1693,8 +1718,6 @@ export function Editor({
                 }
               />
             )}
-            {docked && review.active && <ReviewDock draft={review} />}
-            {docked && marks.active && <MarkDock draft={marks} />}
             <div
               ref={stage}
               className="stage"
@@ -1717,7 +1740,7 @@ export function Editor({
                     <Sheet
                       {...{ client, doc: shownDoc, reader, n, match, navigate, measured }}
                       {...{ width, height }}
-                      review={reviewing || panel === 'comments' ? review : undefined}
+                      review={reviewing || listing ? review : undefined}
                       marks={canMark && marking ? marks : undefined}
                       draft={fields ? draft : undefined}
                       turns={turns(n)}
@@ -1743,7 +1766,20 @@ export function Editor({
                 ))}
               </div>
             </div>
+            {hinting && (
+              <div className="keyHint" role="status">
+                Turn pages with
+                <kbd>←</kbd>
+                <kbd>→</kbd>
+                <span>See every key with</span>
+                <kbd>?</kbd>
+                <button className="toolBtn" onClick={learn}>
+                  Got it
+                </button>
+              </div>
+            )}
             <ViewBar
+              {...{ pageInput }}
               {...{ page, pages: doc.pages, go, turn, view, zoom, look, zoomTo, turnView }}
               {...{ paper, setPaper, plain }}
               last={{ start: row === 0, end: row === geometry.rows - 1 }}
@@ -1761,12 +1797,12 @@ export function Editor({
               exitFull={full ? () => showFull(false) : undefined}
             >
               {fields && <NextField draft={draft} />}
-              {canCopy && mode === 'read' && !full && (
+              {canCopy && (mode === 'read' || beside === 'tools') && !full && (
                 <>
                   <span className="divider" />
                   <button
                     className="toolBtn readerButton"
-                    title="Reader mode"
+                    title={quick ? hint('Reader mode', 'M') : 'Reader mode'}
                     onClick={() => void read()}
                   >
                     <BookOpenText />
@@ -1776,77 +1812,163 @@ export function Editor({
               )}
             </ViewBar>
           </div>
-          {browsing && <ToolsPage groups={groups} />}
         </div>
-        <div className="toolPanel" hidden={full || browsing}>
-          {tool === 'redact' ? (
-            <RedactPanel
-              {...{ reader, page, pages: doc.pages, go, output }}
-              draft={redaction}
-              apply={redact}
-              saved={!!output && savedId === output.id}
-              save={exportCopy}
-              reset={resetOutput}
-              close={() => void closeTool()}
-            />
-          ) : tool === 'crop' ? (
-            <CropPanel
-              {...{ reader, page, pages: doc.pages, output, prepare }}
-              draft={crop}
-              size={known.sizes.get(page)}
-              turns={turns(page)}
-              redact={
-                client.redact && editable
-                  ? () => void closeTool().then((done) => done && openTool('redact'))
-                  : undefined
-              }
-              saved={!!output && savedId === output.id}
-              save={exportCopy}
-              reset={resetOutput}
-              close={() => void closeTool()}
-            />
-          ) : tool === 'number' ? (
-            <NumberPanel
-              {...{ page, pages: doc.pages, output, prepare }}
-              preview={showNumbers}
-              saved={!!output && savedId === output.id}
-              save={exportCopy}
-              reset={resetOutput}
-              close={() => void closeTool()}
-            />
-          ) : tool === 'ocr' && client.ocr ? (
-            <OcrPanel
-              {...{ doc, plan, job, page, go, output }}
-              tools={client.ocr}
-              cancel={() => client.cancel()}
-              running={ocrRunning}
-              setRunning={setRunning}
-              close={() => void closeTool()}
-              onResult={setOutput}
-              save={exportCopy}
-              saved={!!output && savedId === output.id}
-              highlight={(word) => {
-                setCompare(false)
-                setHighlight(word)
-              }}
-            />
-          ) : (
-            tool && (
-              <SizePanel
-                key={tool}
-                original={doc.bytes}
-                analysis={tool === 'compress' ? analysis : undefined}
-                output={output}
-                close={() => void closeTool()}
-                reset={resetOutput}
-                prepare={prepare}
-                save={exportCopy}
-                saved={!!output && savedId === output.id}
-              />
-            )
-          )}
+        <div className="toolPanel" hidden={full}>
+          <AllTools value={() => void showTools()}>{besidePage()}</AllTools>
         </div>
       </main>
     </>
+  )
+
+  function besidePage() {
+    if (beside === 'tools')
+      return <ToolsPanel groups={groups} input={toolSearch} close={() => setBrowsing(false)} />
+    if (beside === 'comments')
+      return (
+        <CommentPanel
+          draft={review}
+          editable={canReview && !output && !marking}
+          close={() => (listing ? setListing(false) : review.done())}
+        />
+      )
+    if (beside === 'marks') return <MarkPanel draft={marks} close={marks.close} />
+    if (beside === 'form') return <FormPanel draft={draft} close={draft.stop} />
+    if (beside === 'rotate')
+      return (
+        <RotatePanel
+          {...{ all, setAll, rotate, undo }}
+          single={doc.pages === 1}
+          canUndo={history.length > 1}
+          reset={plan === empty ? undefined : () => setHistory((h) => [...h.slice(-49), empty])}
+          close={() => setRotating(false)}
+        />
+      )
+    return tool === 'redact' ? (
+      <RedactPanel
+        {...{ reader, page, pages: doc.pages, go, output }}
+        draft={redaction}
+        apply={redact}
+        saved={!!output && savedId === output.id}
+        save={exportCopy}
+        reset={resetOutput}
+        close={() => void closeTool()}
+      />
+    ) : tool === 'crop' ? (
+      <CropPanel
+        {...{ reader, page, pages: doc.pages, output, prepare }}
+        draft={crop}
+        size={known.sizes.get(page)}
+        turns={turns(page)}
+        redact={
+          client.redact && editable
+            ? () => void closeTool().then((done) => done && openTool('redact'))
+            : undefined
+        }
+        saved={!!output && savedId === output.id}
+        save={exportCopy}
+        reset={resetOutput}
+        close={() => void closeTool()}
+      />
+    ) : tool === 'number' ? (
+      <NumberPanel
+        {...{ page, pages: doc.pages, output, prepare }}
+        preview={showNumbers}
+        saved={!!output && savedId === output.id}
+        save={exportCopy}
+        reset={resetOutput}
+        close={() => void closeTool()}
+      />
+    ) : tool === 'ocr' && client.ocr ? (
+      <OcrPanel
+        {...{ doc, plan, job, page, go, output }}
+        tools={client.ocr}
+        cancel={() => client.cancel()}
+        running={ocrRunning}
+        setRunning={setRunning}
+        close={() => void closeTool()}
+        onResult={setOutput}
+        save={exportCopy}
+        saved={!!output && savedId === output.id}
+        highlight={(word) => {
+          setCompare(false)
+          setHighlight(word)
+        }}
+      />
+    ) : (
+      tool && (
+        <SizePanel
+          key={tool}
+          original={doc.bytes}
+          analysis={tool === 'compress' ? analysis : undefined}
+          output={output}
+          close={() => void closeTool()}
+          reset={resetOutput}
+          prepare={prepare}
+          save={exportCopy}
+          saved={!!output && savedId === output.id}
+        />
+      )
+    )
+  }
+}
+
+function RotatePanel({
+  all,
+  setAll,
+  rotate,
+  undo,
+  single,
+  canUndo,
+  reset,
+  close,
+}: {
+  all: boolean
+  setAll: (all: boolean) => void
+  rotate: (delta: number) => void
+  undo: () => void
+  single: boolean
+  canUndo: boolean
+  reset?: () => void
+  close: () => void
+}) {
+  return (
+    <section className="sizePanel" aria-label="Rotate pages">
+      <PanelHead title="Rotate pages" label="Close rotation controls" close={close} />
+      <p>Turn pages and keep them that way in the copy you save.</p>
+      {!single && (
+        <div className="mode scope" role="group" aria-label="Pages to turn">
+          <button aria-pressed={!all} onClick={() => setAll(false)}>
+            This page
+          </button>
+          <button aria-pressed={all} onClick={() => setAll(true)}>
+            All pages
+          </button>
+        </div>
+      )}
+      <div className="toolGrid two">
+        <button onClick={() => rotate(3)}>
+          <RotateCcw />
+          Rotate left
+        </button>
+        <button onClick={() => rotate(1)}>
+          <RotateCw />
+          Rotate right
+        </button>
+      </div>
+      <div className="kitRow">
+        <button
+          className="toolBtn"
+          title={hint('Undo', mod + ' Z')}
+          disabled={!canUndo}
+          onClick={undo}
+        >
+          <Undo2 />
+          Undo
+        </button>
+        <button className="toolBtn" disabled={!reset} onClick={reset}>
+          Reset
+        </button>
+      </div>
+    </section>
   )
 }

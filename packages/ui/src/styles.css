@@ -357,9 +357,41 @@ dialog .row:first-child {
   margin-bottom: 14px;
 }
 .keyline {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  min-height: 38px;
   font-size: 14px;
   border-top: 1px solid var(--line);
-  padding: 10px 0;
+}
+.keyline > span {
+  display: flex;
+  gap: 5px;
+  white-space: nowrap;
+}
+.keyline.off {
+  color: var(--muted);
+}
+.keyline.off kbd {
+  text-decoration: line-through;
+}
+.shortcuts {
+  width: min(1120px, calc(100% - 40px));
+}
+.keyGroups {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(225px, 100%), 1fr));
+  gap: 22px 28px;
+}
+.keyGroups section {
+  padding: 0;
+}
+.keyGroups h3 {
+  margin: 0 0 6px;
+  font-size: 14px;
+  font-weight: 650;
+  color: var(--brand);
 }
 .scrim {
   position: fixed;

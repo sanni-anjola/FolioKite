@@ -1,5 +1,4 @@
 .readNotice,
-.rotationBar,
 .pendingFiles {
   display: flex;
   align-items: center;
@@ -23,14 +22,6 @@
 }
 .pendingFiles .toolBtn {
   text-decoration: underline;
-}
-.rotationBar strong {
-  margin-right: 5px;
-  font-weight: 650;
-}
-.rotationBar .icon {
-  width: 32px;
-  height: 32px;
 }
 .readerPrint input,
 .readerPrint select {
