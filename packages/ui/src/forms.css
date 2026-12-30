@@ -1,0 +1,136 @@
+.formBar,
+.formComplete {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.formBar {
+  flex: none;
+  justify-content: center;
+  min-height: 44px;
+  background: var(--accent);
+  color: var(--brand);
+  border-bottom: 1px solid var(--line);
+  font-size: 13px;
+}
+.formBar .toolBtn {
+  height: 30px;
+  font-weight: 650;
+  font-size: 13px;
+  color: var(--brand);
+  padding: 0 10px;
+}
+.formBar .toolBtn:not(:disabled):hover {
+  background: var(--panel);
+}
+.formBar .toolBtn span {
+  background: var(--brand);
+  color: var(--panel);
+  border-radius: 1em;
+  padding: 1px 6px;
+}
+.formBar svg {
+  width: 16px;
+  height: 16px;
+}
+.formStatus {
+  padding-right: 14px;
+  border-right: 1px solid var(--line);
+}
+.formLayer {
+  position: absolute;
+  inset: 0;
+  transform-origin: top left;
+  pointer-events: none;
+  color-scheme: light;
+}
+.formLayer .fieldHint,
+.formLayer .pdfField {
+  position: absolute;
+  box-sizing: border-box;
+  margin: 0;
+  min-width: 0;
+  min-height: 0;
+  pointer-events: auto;
+  border-radius: 2px;
+  box-shadow: none;
+  padding: 0 2px;
+  font-family: Arial, sans-serif;
+  line-height: 1.2;
+}
+.formLayer .fieldHint {
+  background: transparent;
+  border: 1px solid #08775866;
+}
+.formLayer .fieldHint:hover,
+.formLayer .fieldHint:focus-visible {
+  background: #08775815;
+  outline: 2px solid #087758;
+}
+.formLayer .pdfField {
+  background: #eff9f6;
+  color: #10271f;
+  border: 1px solid #66a99c;
+  resize: none;
+}
+.formLayer .pdfField.missing {
+  border-left: 3px solid #c57d2a;
+  background: #fff9ed;
+}
+.formLayer .pdfField:disabled {
+  opacity: 1;
+  color: #58635f;
+  -webkit-text-fill-color: #58635f;
+  background: #f3f5f4;
+  border-color: #bac6c2;
+  cursor: default;
+}
+.formLayer .pdfField:focus {
+  outline: 2px solid #047856;
+  outline-offset: 1px;
+  background: white;
+}
+.formLayer .checkbox,
+.formLayer .radio {
+  appearance: none;
+  cursor: pointer;
+  padding: 0;
+  border: 1.5px solid #47937e;
+}
+.formLayer .radio {
+  border-radius: 50%;
+}
+.formLayer .radio:checked {
+  background: radial-gradient(circle, #047856 43%, white 48%);
+}
+.formLayer .checkbox:checked {
+  background: #047856;
+}
+.formLayer .checkbox:checked:after {
+  content: '';
+  position: absolute;
+  left: 32%;
+  top: 10%;
+  width: 26%;
+  height: 55%;
+  transform: rotate(45deg);
+  border: solid white;
+  border-width: 0 2px 2px 0;
+}
+.formLayer textarea.pdfField {
+  padding-top: 2px;
+}
+@media (max-width: 820px) {
+  .formStatus {
+    padding-right: 6px;
+  }
+  .formBar {
+    gap: 4px;
+  }
+}
+@media (forced-colors: active) {
+  .formLayer .radio,
+  .formLayer .checkbox {
+    appearance: auto;
+  }
+}

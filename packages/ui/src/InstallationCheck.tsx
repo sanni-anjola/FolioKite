@@ -36,6 +36,7 @@ export function InstallationCheck({
   }, [run, attempt])
   const items = [
     ['pdf', 'PDF preview and export'],
+    ['signatures', 'Digital signatures'],
     ['ocr', 'English text recognition'],
     ['cache', 'Temporary file recovery'],
   ] as const
@@ -79,6 +80,9 @@ export function InstallationCheck({
                   Other PDF tools still work. Reinstall the English OCR files or repair FolioKite.
                 </p>
               ) : null}
+              {report.pdf && !report.signatures && (
+                <p>Reinstall FolioKite to restore the signature engine.</p>
+              )}
               {!report.cache && (
                 <p>
                   Check available space and access to your application cache. Temporary files may

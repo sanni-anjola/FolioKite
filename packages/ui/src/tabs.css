@@ -1,0 +1,125 @@
+.tabStrip {
+  flex: none;
+  display: flex;
+  align-items: flex-end;
+  gap: 4px;
+  height: 44px;
+  padding: 0 12px;
+  background: var(--stage);
+  border-bottom: 1px solid var(--line);
+}
+.tabHome,
+.tabAdd {
+  flex: none;
+  width: 36px;
+  height: 34px;
+  margin-bottom: 4px;
+  border-radius: 9px;
+  color: var(--muted);
+}
+.tabHome .logo {
+  width: 25px;
+  height: 26px;
+}
+.tabHome:hover,
+.tabHome[aria-current],
+.tabAdd:hover {
+  background: var(--accent);
+  color: var(--brand);
+}
+.tabRow {
+  display: flex;
+  align-items: flex-end;
+  gap: 3px;
+  min-width: 0;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+.tab {
+  position: relative;
+  flex: 0 1 220px;
+  min-width: 118px;
+  display: flex;
+  align-items: center;
+  height: 38px;
+  border: 1px solid transparent;
+  border-bottom: 0;
+  border-radius: 11px 11px 0 0;
+  color: var(--muted);
+}
+.tab:hover {
+  background: color-mix(in srgb, var(--panel) 55%, transparent);
+}
+.tab[data-current] {
+  background: var(--panel);
+  border-color: var(--line);
+  color: var(--ink);
+}
+.tabName {
+  flex: 1;
+  min-width: 0;
+  height: 100%;
+  justify-content: flex-start;
+  padding: 0 4px 0 13px;
+  font-size: 13.5px;
+  font-weight: 600;
+  border-radius: inherit;
+}
+.tabName span:first-child {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.tabName:focus-visible,
+.tabClose:focus-visible {
+  outline-offset: -3px;
+}
+.tabClose {
+  flex: none;
+  width: 26px;
+  height: 26px;
+  margin-right: 6px;
+  border-radius: 7px;
+  color: var(--muted);
+}
+.tabClose:hover {
+  background: var(--accent);
+  color: var(--brand);
+}
+.tabClose svg {
+  width: 15px;
+}
+
+/* Every open file keeps its place on the desk. Only one of them shows. The
+   others keep their size as well, so nothing moves when people come back. */
+.desk {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+}
+.openFile {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+}
+.openFile[data-away] {
+  visibility: hidden;
+  z-index: -1;
+}
+/* A full screen page has no use for the row of files. */
+.shell:has(.openFile:not([data-away]) .fullView) .tabStrip {
+  display: none;
+}
+@media print {
+  .contents > .desk,
+  .desk > .openFile:not([data-away]) {
+    display: block !important;
+    position: static !important;
+    height: auto !important;
+  }
+  .desk > .openFile[data-away],
+  .openFile > :not(.contents, .printSheets) {
+    display: none !important;
+  }
+}

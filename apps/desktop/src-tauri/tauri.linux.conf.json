@@ -1,0 +1,5 @@
+{
+  "bundle": {
+    "resources": ["engine/signatures/", "THIRD-PARTY-NOTICES.txt"]
+  }
+}

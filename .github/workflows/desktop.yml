@@ -47,21 +47,45 @@ jobs:
           Invoke-WebRequest https://raw.githubusercontent.com/tesseract-ocr/tessdata_fast/4.1.0/eng.traineddata -OutFile $data -MaximumRetryCount 5 -RetryIntervalSec 5
           if ((Get-FileHash $data -Algorithm SHA256).Hash -ne '7d4322bd2a7749724879683fc3912cb542f19906c83bcc1a52132556427170b2') { throw "Unexpected English OCR data" }
       - run: pnpm install --frozen-lockfile
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: pnpm setup:signatures
       - run: node scripts/engine.mjs
+      - if: runner.os != 'Windows'
+        run: scripts/signatures/.venv/bin/python tests/m11/validate.py
+      - if: runner.os == 'Windows'
+        run: scripts/signatures/.venv/Scripts/python.exe tests/m11/validate.py
+      # The page tests look at finished pages with Poppler.
+      - name: Install Poppler
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $zip = "$env:RUNNER_TEMP\poppler.zip"
+          Invoke-WebRequest https://github.com/oschwartz10612/poppler-windows/releases/download/v26.02.0-0/Release-26.02.0-0.zip -OutFile $zip -MaximumRetryCount 5 -RetryIntervalSec 5
+          if ((Get-FileHash $zip -Algorithm SHA256).Hash -ne '993e4a94376ed712fafc7058d724ea0b943d118bbd2305cd9ed55174eb85cda5') { throw "Unexpected Poppler archive" }
+          Expand-Archive $zip "$env:RUNNER_TEMP\poppler"
+          $exe = Get-ChildItem "$env:RUNNER_TEMP\poppler" -Recurse -Filter pdftoppm.exe | Select-Object -First 1
+          if (!$exe) { throw "Cannot find pdftoppm" }
+          "POPPLER=$($exe.DirectoryName)" >> $env:GITHUB_ENV
       - run: pnpm typecheck
       - if: runner.os == 'Linux'
         run: pnpm lint
       - run: cargo fmt --all --check
       - run: cargo clippy --locked --workspace --all-targets -- -D warnings
-      - run: cargo test --locked --workspace --no-fail-fast
+      - if: runner.os != 'Windows'
+        run: cargo test --locked --workspace --no-fail-fast
+      # Git brings another pdftotext, so Poppler comes first. Only the tests may
+      # see it, or its libraries could end up in the package.
+      - if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $env:PATH = "$env:POPPLER;$env:PATH"
+          cargo test --locked --workspace --no-fail-fast
       - if: runner.os == 'Linux'
         run: |
           pnpm exec playwright install --with-deps chromium
           pnpm test
-      - if: runner.os != 'Windows'
-        uses: actions/setup-python@v5
-        with:
-          python-version: '3.12'
       - name: Verify searchable scans with independent PDF readers
         if: runner.os != 'Windows'
         run: |
@@ -89,13 +113,22 @@ jobs:
         timeout-minutes: 10
         # xvfb-run hangs as a container's first process, so --init takes that role.
         run: |
-          docker run --rm --init -v "$PWD/output/desktop/M5/linux-x64:/pkg:ro" ubuntu:24.04 bash -euc '
+          docker run --rm --init -v "$PWD/output/desktop/M5/linux-x64:/pkg:ro" \
+            -v "$PWD/apps/desktop/public:/sample:ro" ubuntu:24.04 bash -euc '
             export DEBIAN_FRONTEND=noninteractive
             apt-get update -q
             apt-get install -yq --no-install-recommends /pkg/*.deb
             test -s /usr/lib/FolioKite/THIRD-PARTY-NOTICES.txt
             apt-get install -yq --no-install-recommends xvfb xauth
-            timeout 120 xvfb-run -a foliokite --check-install'
+            timeout 120 xvfb-run -a foliokite --check-install && exit
+            # The report only says what failed. Show why the signing engine did.
+            set +e
+            engine=$(find /usr/lib/FolioKite -name signatures -type f)
+            echo "Libraries that this system does not have:"
+            find "$(dirname "$engine")" -type f -name "*.so*" -exec env LD_LIBRARY_PATH="$(dirname "$engine")/_internal" ldd {} + 2>&1 | grep "not found" | sort -u
+            "$engine" check < /dev/null
+            "$engine" verify /sample/alpine.pdf < /dev/null
+            exit 1'
       - name: Install the package and check its engines
         if: runner.os == 'Windows'
         shell: pwsh

@@ -1,0 +1,355 @@
+/* Redact, crop, page numbers and stamps. */
+.offstage {
+  position: fixed;
+  left: 0;
+  top: 0;
+  visibility: hidden;
+  pointer-events: none;
+  overflow: hidden;
+  z-index: -1;
+}
+.sizePanel .mode button {
+  gap: 6px;
+}
+.sizePanel .mode svg {
+  width: 15px;
+  height: 15px;
+}
+.sizePanel .secondary.wide {
+  width: 100%;
+  margin: 0;
+}
+.sizePanel [role='alert'] {
+  color: #b64328;
+  margin: 10px 0;
+}
+[data-theme='dark'] .sizePanel [role='alert'] {
+  color: #ffab94;
+}
+.sizePanel .hint {
+  margin-top: 12px;
+}
+.resultInfo .compareHelp p + p {
+  margin-top: 10px;
+}
+.resultNote {
+  margin-top: 14px;
+}
+.textLink {
+  color: var(--brand);
+  font-weight: 620;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+.markAll {
+  margin: 0 0 4px;
+}
+.markAll .fields {
+  margin-bottom: 6px;
+}
+.markAll .secondary {
+  flex: none;
+  height: 40px;
+  margin: 0;
+  padding: 0 16px;
+}
+.markAll small {
+  min-height: 18px;
+  margin-bottom: 12px;
+}
+.markedPages {
+  margin-top: 18px;
+  padding-top: 14px;
+  border-top: 1px solid var(--line);
+}
+.markedPages .row span {
+  display: flex;
+  align-items: center;
+}
+.markedPages .icon {
+  width: 32px;
+  height: 32px;
+}
+.pageChips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  max-height: 128px;
+  overflow: auto;
+  padding: 2px;
+}
+.pageChips button {
+  height: 28px;
+  padding: 0 10px;
+  border-radius: 8px;
+  border: 1px solid var(--line);
+  font-size: 12px;
+  font-weight: 600;
+}
+.pageChips button:hover,
+.pageChips [aria-current] {
+  background: var(--accent);
+  color: var(--brand);
+  border-color: transparent;
+}
+label.check {
+  display: flex;
+  align-items: flex-start;
+  gap: 9px;
+  margin-top: 18px;
+  font-size: 13px;
+  font-weight: 620;
+  cursor: pointer;
+}
+label.check input {
+  flex: none;
+  width: 16px;
+  height: 16px;
+  margin: 1px 0 0;
+  accent-color: var(--brand);
+}
+label.check small {
+  display: block;
+  color: var(--muted);
+  font-weight: 450;
+  margin-top: 2px;
+}
+.redactLayer,
+.cropLayer {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+.redactLayer.drawing {
+  pointer-events: auto;
+  touch-action: none;
+  cursor: crosshair;
+}
+/* The words stay readable until the copy is made, so people can check. */
+.blackBox {
+  position: absolute;
+  pointer-events: auto;
+  background: #000000a6;
+  outline: 1.5px solid #d5372c;
+  border-radius: 0;
+}
+span.blackBox {
+  pointer-events: none;
+}
+.blackBox:hover {
+  background: #d5372c80;
+}
+.cropLayer {
+  overflow: hidden;
+}
+.cropFrame {
+  position: absolute;
+  pointer-events: auto;
+  touch-action: none;
+  cursor: move;
+  outline: 1.5px solid #0c8a67;
+  box-shadow: 0 0 0 9999px #0d1a1799;
+}
+.cropLayer.fixed .cropFrame {
+  pointer-events: none;
+}
+.cropHandle {
+  position: absolute;
+  width: 22px;
+  height: 22px;
+  /* Stay inside the frame: the page cuts off whatever sticks out. */
+  translate: -50% -50%;
+  left: 50%;
+  top: 50%;
+  display: grid;
+  place-items: center;
+}
+.cropHandle::after {
+  content: '';
+  width: 11px;
+  height: 11px;
+  border-radius: 4px;
+  background: #fff;
+  border: 2px solid #0c8a67;
+}
+.cropHandle[data-sides~='left'] {
+  left: 0;
+  translate: 0 -50%;
+  justify-items: start;
+}
+.cropHandle[data-sides~='right'] {
+  left: 100%;
+  translate: -100% -50%;
+  justify-items: end;
+}
+.cropHandle[data-sides~='top'] {
+  top: 0;
+  translate: -50% 0;
+  align-items: start;
+}
+.cropHandle[data-sides~='bottom'] {
+  top: 100%;
+  translate: -50% -100%;
+  align-items: end;
+}
+.cropHandle[data-sides='left top'] {
+  translate: 0 0;
+}
+.cropHandle[data-sides='top right'] {
+  translate: -100% 0;
+}
+.cropHandle[data-sides='right bottom'] {
+  translate: -100% -100%;
+}
+.cropHandle[data-sides='bottom left'] {
+  translate: 0 -100%;
+}
+.cropHandle:is([data-sides='left'], [data-sides='right']) {
+  cursor: ew-resize;
+}
+.cropHandle:is([data-sides='top'], [data-sides='bottom']) {
+  cursor: ns-resize;
+}
+.cropHandle:is([data-sides='left top'], [data-sides='right bottom']) {
+  cursor: nwse-resize;
+}
+.cropHandle:is([data-sides='top right'], [data-sides='bottom left']) {
+  cursor: nesw-resize;
+}
+.cropSides {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+  margin-top: 16px;
+}
+.cropSides input {
+  width: 100%;
+  margin-top: 5px;
+  height: 36px;
+  padding: 0 10px;
+  color: var(--ink);
+  background: var(--bg);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+}
+.sizePanel .kept {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  margin-top: 14px;
+}
+.kept b {
+  color: var(--ink);
+}
+.panelLabel {
+  display: block;
+  font-size: 13px;
+  font-weight: 620;
+}
+.panelLabel + .mode {
+  margin-top: 8px;
+}
+.places {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 4px;
+  width: 112px;
+  height: 132px;
+  margin: 10px auto 18px;
+  padding: 6px;
+  border: 1px solid var(--field);
+  border-radius: 8px;
+  align-content: space-between;
+}
+.places button {
+  height: 26px;
+  border-radius: 6px;
+}
+.places i {
+  width: 14px;
+  height: 4px;
+  border-radius: 2px;
+  background: var(--field);
+}
+.places button:hover {
+  background: var(--accent);
+}
+.places [aria-pressed='true'] {
+  background: var(--brand);
+}
+.places [aria-pressed='true'] i {
+  background: var(--panel);
+}
+.sizePanel .fields .wideSelect {
+  display: block;
+  width: 100%;
+  margin-top: 6px;
+}
+.sizePanel .fields label {
+  flex: 1;
+}
+.pageNumber {
+  position: absolute;
+  pointer-events: none;
+  color: #0a1c30;
+  font-family: FolioText, Arial, sans-serif;
+  line-height: 1.2;
+  white-space: nowrap;
+  background: linear-gradient(#ffd76a99, #ffd76a99);
+}
+.stampGrid {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 10px;
+}
+.stampGrid button {
+  height: 74px;
+  padding: 10px;
+  border-radius: 10px;
+  border: 1px solid var(--line);
+  background: #fff;
+}
+.stampGrid button:hover {
+  border-color: var(--brand);
+}
+.stampGrid svg {
+  width: 100%;
+  height: 100%;
+}
+.ownStamp {
+  margin-top: 18px;
+  padding-top: 16px;
+  border-top: 1px solid var(--line);
+  font-size: 13px;
+  font-weight: 620;
+}
+.ownStamp .fields {
+  align-items: center;
+  margin-bottom: 0;
+}
+.stampColors {
+  display: flex;
+  gap: 8px;
+}
+.stampColors button {
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+}
+.stampColors [aria-pressed='true'] {
+  outline: 2px solid var(--brand);
+  outline-offset: 2px;
+}
+
+.resultInfo .goOn,
+.ocrPanel .goOn {
+  margin: 14px 0 12px;
+}
+.goOn ~ .secondary,
+.goOn ~ .primary {
+  margin: 0 0 10px;
+}
+.goOn ~ .secondary svg,
+.goOn ~ .primary svg {
+  width: 17px;
+}

@@ -8,6 +8,8 @@
   --brand: #146451;
   --accent: #e0f1e9;
   --stage: #edf0ed;
+  --field: #8fa39b;
+  --raised: #fff;
   color: var(--ink);
   background: var(--bg);
   font-synthesis: none;
@@ -23,6 +25,8 @@
   --brand: #94ddc3;
   --accent: #29493f;
   --stage: #101918;
+  --field: #75928a;
+  --raised: #29493f;
 }
 * {
   box-sizing: border-box;
@@ -74,8 +78,6 @@ svg {
 header,
 .row,
 .utilities,
-.toolbar,
-.pager,
 .status,
 .toast,
 footer {
@@ -355,9 +357,41 @@ dialog .row:first-child {
   margin-bottom: 14px;
 }
 .keyline {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  min-height: 38px;
   font-size: 14px;
   border-top: 1px solid var(--line);
-  padding: 10px 0;
+}
+.keyline > span {
+  display: flex;
+  gap: 5px;
+  white-space: nowrap;
+}
+.keyline.off {
+  color: var(--muted);
+}
+.keyline.off kbd {
+  text-decoration: line-through;
+}
+.shortcuts {
+  width: min(1120px, calc(100% - 40px));
+}
+.keyGroups {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(225px, 100%), 1fr));
+  gap: 22px 28px;
+}
+.keyGroups section {
+  padding: 0;
+}
+.keyGroups h3 {
+  margin: 0 0 6px;
+  font-size: 14px;
+  font-weight: 650;
+  color: var(--brand);
 }
 .scrim {
   position: fixed;
@@ -380,7 +414,7 @@ dialog .row:first-child {
 }
 .toast {
   position: fixed;
-  bottom: 30px;
+  bottom: 84px;
   left: 50%;
   transform: translateX(-50%);
   background: #173f34;
@@ -402,16 +436,6 @@ dialog .row:first-child {
     transform: rotate(360deg);
   }
 }
-.editorHeader {
-  height: 74px;
-  padding: 0 24px;
-  gap: 14px;
-}
-.fileIcon {
-  width: 24px;
-  height: 24px;
-  color: var(--brand);
-}
 .filename {
   margin-right: auto;
   min-width: 0;
@@ -420,20 +444,6 @@ dialog .row:first-child {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-}
-.editorHeader .primary {
-  flex-shrink: 0;
-}
-.toolbar {
-  height: 62px;
-  background: var(--panel);
-  border-bottom: 1px solid var(--line);
-  padding: 0 24px;
-  gap: 6px;
-  flex-shrink: 0;
-}
-.toolbar .divider {
-  margin: 0 8px;
 }
 .scope {
   display: flex;
@@ -559,37 +569,6 @@ aside h2 span {
   overflow: auto;
   min-height: 0;
 }
-.mat {
-  display: grid;
-  place-items: center;
-  min-height: 100%;
-  width: max-content;
-  min-width: 100%;
-  padding: 28px;
-}
-.mat .sheet {
-  box-shadow:
-    0 8px 26px #152b2414,
-    0 2px 5px #152b241f;
-}
-.pager {
-  justify-content: center;
-  gap: 12px;
-  height: 55px;
-  background: var(--panel);
-  border-top: 1px solid var(--line);
-  font-size: 14px;
-  color: var(--muted);
-}
-.pager input {
-  border: 1px solid var(--line);
-  color: var(--ink);
-  height: 30px;
-  width: 59px;
-  background: var(--bg);
-  border-radius: 6px;
-  text-align: center;
-}
 @media (max-height: 700px) {
   header {
     height: 60px;
@@ -611,17 +590,10 @@ aside h2 span {
   .openButton {
     height: 46px;
   }
-  .toolbar {
-    height: 54px;
-  }
 }
 @media (max-width: 850px) {
   .shortcutBtn span {
     display: none;
-  }
-  .editorHeader,
-  .toolbar {
-    padding-inline: 14px;
   }
   .home {
     padding-inline: 24px;
@@ -644,18 +616,8 @@ aside h2 span {
   .invitation p {
     font-size: 14px;
   }
-  .editorHeader .fileIcon,
-  .editorHeader .utilities,
-  .editorHeader .divider,
-  .toolbar .divider,
   .reset {
     display: none;
-  }
-  .toolbar {
-    gap: 0;
-    flex-wrap: wrap;
-    height: auto;
-    padding: 6px;
   }
   .scope button {
     padding-inline: 7px;
@@ -888,13 +850,6 @@ aside h2 span {
   text-decoration: underline;
 }
 @media (max-width: 980px) {
-  .toolbar {
-    gap: 3px;
-    padding-inline: 12px;
-  }
-  .toolbar .divider {
-    margin: 0 3px;
-  }
   .toolBtn {
     gap: 5px;
     padding-inline: 7px;
@@ -907,8 +862,7 @@ aside h2 span {
   }
 }
 @media (max-width: 840px) {
-  .toolBtn svg,
-  .toolbar .divider {
+  .toolBtn svg {
     display: none;
   }
 }

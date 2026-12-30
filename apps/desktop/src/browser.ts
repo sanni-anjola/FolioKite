@@ -1,5 +1,5 @@
 // Browser preview and UI test adapter. The desktop uses the native client.
-import { PDFDocument, degrees } from 'pdf-lib'
+import { PDFDocument, degrees, PDFName } from 'pdf-lib'
 import type { Client } from '@foliokite/client'
 
 function pick() {
@@ -13,12 +13,36 @@ function pick() {
   })
 }
 
-let pdf: PDFDocument | undefined,
-  name = '',
-  id = 0,
+type Open = { pdf: PDFDocument; name: string; original: File; readOnly: boolean }
+const docs = new Map<number, Open>()
+let id = 0,
   dropped: File[] = []
 let cancelled = false
+function get(key: number) {
+  const doc = docs.get(key)
+  if (!doc) throw Error('Closed PDF')
+  return doc
+}
 export const browser: Client = {
+  async range(key, offset, length) {
+    return get(key)
+      .original.slice(offset, offset + length)
+      .arrayBuffer()
+  },
+  fullScreen: {
+    async set(on) {
+      if (on) await document.documentElement.requestFullscreen()
+      else if (document.fullscreenElement) await document.exitFullscreen()
+    },
+    active: async () => !!document.fullscreenElement,
+  },
+  async print() {
+    window.print()
+  },
+  async visit(_, url) {
+    if (/^https?:\/\//i.test(url) && (await confirm('Open this link in your browser?\n' + url)))
+      window.open(url, '_blank', 'noopener,noreferrer')
+  },
   async events(drop) {
     function over(e: DragEvent) {
       e.preventDefault()
@@ -58,24 +82,33 @@ export const browser: Client = {
     let candidate: PDFDocument
     try {
       candidate = await PDFDocument.load(await file.arrayBuffer(), { updateMetadata: false })
-      if (!candidate.getPageCount() || candidate.getForm().getFields().length) throw Error()
+      if (!candidate.getPageCount()) throw Error()
     } catch {
-      throw Error('Choose a readable PDF without passwords or forms.')
+      throw Error('Choose a readable PDF without a password.')
     }
     if (cancelled) return null
-    name = file.name
-    pdf = candidate
-    return { id: ++id, name, bytes: file.size, pages: pdf.getPageCount() }
+    const readOnly =
+      candidate.catalog.has(PDFName.of('AcroForm')) || candidate.catalog.has(PDFName.of('Perms'))
+    docs.set(++id, { pdf: candidate, name: file.name, original: file, readOnly })
+    return {
+      reader: true,
+      readOnly: readOnly ? 'Form or signature · not verified' : undefined,
+      id,
+      name: file.name,
+      bytes: file.size,
+      pages: candidate.getPageCount(),
+    }
   },
   async page(key, n) {
-    if (!pdf || key !== id) throw Error()
+    const { pdf } = get(key)
     const single = await PDFDocument.create()
     const [page] = await single.copyPages(pdf, [n - 1])
     single.addPage(page)
     return (await single.save()).slice().buffer
   },
-  async save(key, plan, progress) {
-    if (!pdf || key !== id) throw Error()
+  async save(key, plan, _, progress) {
+    const { pdf, name, readOnly } = get(key)
+    if (readOnly) throw Error()
     cancelled = false
     progress('Preparing download')
     const copy = await PDFDocument.load(await pdf.save())
@@ -93,8 +126,8 @@ export const browser: Client = {
     setTimeout(() => URL.revokeObjectURL(a.href), 30000)
     return { name: a.download, bytes: bytes.length }
   },
-  close() {
-    pdf = undefined
+  close(key) {
+    docs.delete(key)
   },
   cancel() {
     cancelled = true

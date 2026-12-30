@@ -15,7 +15,7 @@ export function repairNote(docs: DocumentInfo[]) {
   return names.join(', ') + ' was damaged and has been recovered. Check that every page is there.'
 }
 
-export function ranges(text: string, total: number): number[][] {
+export function ranges(text: string, total: number, limit?: number): number[][] {
   let count = 0
   return text.split(',').map((part) => {
     const match = /^\s*(\d+)\s*(?:[-–]\s*(\d+))?\s*$/.exec(part)
@@ -26,6 +26,8 @@ export function ranges(text: string, total: number): number[][] {
       throw Error('Choose pages from 1 to ' + total + '.')
     const length = Math.abs(a - b) + 1
     count += length
+    if (limit && count > limit)
+      throw Error('Choose a range of up to ' + limit + ' pages per print job.')
     if (count > Math.max(100000, total * 2))
       throw Error('Too many repeated pages in this selection.')
     return Array.from({ length }, (_, i) => a - 1 + i * Math.sign(b - a))

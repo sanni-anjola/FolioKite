@@ -1,6 +1,7 @@
 import { expect, test, type Page } from '@playwright/test'
 import { readFileSync } from 'node:fs'
 import { PDFDocument } from 'pdf-lib'
+import { use } from './controls'
 
 async function open(page: Page, pause = false) {
   const pdf = Array.from(readFileSync('apps/desktop/public/alpine.pdf'))
@@ -74,6 +75,7 @@ async function open(page: Page, pause = false) {
               host.saved = args.resultId
               return { name: 'Records-searchable.pdf', bytes: 1054118374 }
             case 'set_dirty':
+            case 'keep_result':
             case 'discard_result':
               return
             default:
@@ -86,7 +88,7 @@ async function open(page: Page, pause = false) {
   )
   await page.goto('/')
   await page.getByText('Open PDF').click()
-  await page.getByRole('button', { name: 'OCR', exact: true }).click()
+  await use(page, 'OCR')
 }
 const button = (page: Page, name: string) => page.getByRole('button', { name, exact: true })
 test('OCR sorts and deduplicates ranges, skips text, renders only fallback pages and reviews before saving', async ({
@@ -107,23 +109,23 @@ test('OCR sorts and deduplicates ranges, skips text, renders only fallback pages
   expect(feeds[1][0]).toBe(137)
   await button(page, 'Archive').click()
   await expect(page.locator('.ocrMark')).toBeVisible()
-  await button(page, 'Original').click()
+  await button(page, 'Before').click()
   await expect(page.locator('.ocrMark')).toHaveCount(0)
-  await button(page, 'Result').click()
+  await button(page, 'After').click()
   await button(page, 'Next page').click()
   await expect(panel.getByText(/Existing text preserved/)).toBeVisible()
   await expect(panel.getByText('1 page hard to read.')).toBeVisible()
   await expect(panel.getByText('2 pages with less certain words, marked in gold.')).toBeVisible()
   await button(page, 'Next page to check').click()
   await expect(page.getByLabel('Page number')).toHaveValue('3')
-  await button(page, 'Save searchable copy').click()
+  await panel.getByRole('button', { name: 'Save a copy' }).click()
   await expect(page.getByText(/Saved Records-searchable/)).toBeVisible()
   expect(await page.evaluate(() => (window as any).saved)).toBe(5)
 })
 test('OCR permits navigation while running and releases the job on cancel', async ({ page }) => {
   await page.setViewportSize({ width: 760, height: 560 })
   await open(page, true)
-  await expect(button(page, 'Fit page')).toBeInViewport({ ratio: 1 })
+  await expect(button(page, 'Next page')).toBeInViewport({ ratio: 1 })
   if (process.env.M4_SCREENSHOTS) await page.screenshot({ path: 'tmp/m4/compact.png' })
   await button(page, 'Run OCR').click()
   await expect(page.getByText('Reading page 1')).toBeVisible()
@@ -131,13 +133,22 @@ test('OCR permits navigation while running and releases the job on cancel', asyn
   await button(page, 'Zoom in').click()
   await expect(page.getByLabel('Page number')).toHaveValue('2')
   await expect(button(page, 'Close document')).toBeDisabled()
+  // Home stays within reach, and opening another file says what it waits for.
+  await button(page, 'Home').click()
+  await page.getByText('Open PDF').click()
+  await expect(page.getByRole('alert')).toContainText('Wait for the current task')
+  await page
+    .getByRole('navigation', { name: 'Open files' })
+    .getByRole('button', { name: 'Records.pdf', exact: true })
+    .click()
+  await expect(page.getByLabel('Page number')).toHaveValue('2')
   await button(page, 'Cancel OCR').click()
   await expect(button(page, 'Run OCR')).toBeEnabled()
   expect(await page.evaluate(() => (window as any).aborted)).toBeTruthy()
   await page.locator('.ocrPanel').getByText('This page').click()
   await button(page, 'Run OCR').click()
   await expect(page.getByText('Already searchable')).toBeVisible()
-  await expect(button(page, 'Save searchable copy')).toHaveCount(0)
+  await expect(button(page, 'Next tool')).toHaveCount(0)
 })
 test('OCR review visits the least certain pages first and always reaches marked words', async ({
   page,

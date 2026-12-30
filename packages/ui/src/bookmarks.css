@@ -1,0 +1,103 @@
+.bookmarks {
+  display: flex;
+  flex-direction: column;
+  font-size: 14px;
+}
+.addBookmark {
+  flex: none;
+  height: 42px;
+  margin: 2px 12px 10px;
+  border: 1.5px dashed var(--field);
+  border-radius: 12px;
+  color: var(--brand);
+  font-size: 13.5px;
+  font-weight: 650;
+}
+.addBookmark:hover {
+  background: var(--accent);
+  border-color: var(--brand);
+}
+.addBookmark svg {
+  width: 17px;
+}
+.bookmarks ul {
+  list-style: none;
+  margin: 0;
+  padding: 0 8px;
+  overflow: auto;
+}
+.bookmarks li {
+  display: flex;
+  align-items: center;
+  min-height: 52px;
+  border-radius: 10px;
+}
+.bookmarks li:hover,
+.bookmarks li[aria-current] {
+  background: var(--accent);
+}
+.toBookmark {
+  flex: 1;
+  min-width: 0;
+  justify-content: flex-start;
+  text-align: left;
+  padding: 8px 4px 8px 9px;
+  border-radius: inherit;
+}
+.toBookmark svg {
+  width: 16px;
+  color: #d8762f;
+  fill: currentColor;
+}
+.toBookmark span {
+  min-width: 0;
+}
+.toBookmark strong {
+  display: block;
+  font-size: 13.5px;
+  font-weight: 620;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.toBookmark small,
+.bookmarks p {
+  color: var(--muted);
+  font-size: 12.5px;
+}
+.bookmarks li .icon {
+  flex: none;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  color: var(--muted);
+}
+.bookmarks li .icon:last-child {
+  margin-right: 5px;
+}
+.bookmarks li .icon svg {
+  width: 15px;
+}
+.bookmarks .renaming {
+  flex: 1;
+  min-width: 0;
+  margin: 0 8px;
+  padding: 8px 10px;
+  border: 1px solid var(--field);
+  border-radius: 8px;
+  background: var(--bg);
+}
+.bookmarks p {
+  padding: 12px 18px;
+  line-height: 1.5;
+}
+.ribbon {
+  position: absolute;
+  top: -3px;
+  right: 18px;
+  width: 17px;
+  height: 27px;
+  background: #e07a3c;
+  clip-path: polygon(0 0, 100% 0, 100% 100%, 50% 74%, 0 100%);
+  pointer-events: none;
+}

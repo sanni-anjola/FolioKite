@@ -1,5 +1,6 @@
 import { test, expect } from '@playwright/test'
 import { readFileSync } from 'node:fs'
+import { use } from './controls'
 
 test.beforeEach(async ({ page }) => {
   const data = Array.from(readFileSync('apps/desktop/public/alpine.pdf'))
@@ -40,6 +41,8 @@ test.beforeEach(async ({ page }) => {
               profile: args.task.kind === 'resize' ? null : (args.task.profile ?? 'compact'),
               limit: args.task.bytes ?? null,
             }
+          case 'keep_result':
+            return
           case 'save_copy':
             return { name: 'Receiving log-copy.pdf', bytes: 30600000 }
           default:
@@ -56,8 +59,9 @@ test('recommended profile, compare, smaller from original, save the staged resul
   page,
 }) => {
   const button = (name: string) => page.getByRole('button', { name, exact: true })
+  await use(page, 'Rotate pages')
   await button('Rotate right').click()
-  await button('Compress').click()
+  await use(page, 'Compress')
   await expect(page.getByRole('button', { name: /Balanced/ })).toHaveAttribute(
     'aria-pressed',
     'true',
@@ -70,13 +74,13 @@ test('recommended profile, compare, smaller from original, save the staged resul
   const main = page.locator('.mat canvas')
   await expect(main).toHaveCSS('opacity', '1')
   await expect(main).toHaveCSS('transform', 'matrix(1, 0, 0, 1, 0, 0)')
-  await button('Original').click()
+  await button('Before').click()
   await expect(main).toHaveCSS('transform', 'matrix(0, 1, -1, 0, 0, 0)')
-  await button('Result').click()
+  await button('After').click()
   await button('Make smaller').click()
   await expect(button('Make smaller')).toHaveCount(0)
-  await button('Save result').click()
-  await expect(page.getByText('Copy saved')).toBeVisible()
+  await page.locator('.sizePanel').getByRole('button', { name: 'Save a copy' }).click()
+  await expect(page.getByText('Copy saved', { exact: true })).toBeVisible()
   const calls = await page.evaluate(() => (window as any).calls)
   expect(
     calls
@@ -91,20 +95,20 @@ test('recommended profile, compare, smaller from original, save the staged resul
 test('size limit, missed target and custom paper in a compact window', async ({ page }) => {
   await page.setViewportSize({ width: 760, height: 560 })
   await page.getByLabel('Use dark mode').click()
-  await page.getByText('Compress', { exact: true }).click()
-  expect(await page.locator('.toolbar').evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(
-    true,
-  )
+  await use(page, 'Compress')
+  expect(
+    await page.locator('.readerHeader').evaluate((el) => el.scrollWidth <= el.clientWidth),
+  ).toBe(true)
   await page.getByText('Size limit').click()
   const input = page.getByLabel('Maximum file size')
   await input.fill('1100')
-  await expect(page.getByText('Your original already fits this limit.')).toBeVisible()
+  await expect(page.getByText('Your PDF already fits this limit.')).toBeVisible()
   await input.fill('0.5')
   await page.getByLabel('Size unit').selectOption({ label: 'KB' })
   await page.getByRole('button', { name: 'Compress PDF' }).click()
   await expect(page.getByText(/Couldn’t reach 0.5 KB/)).toBeVisible()
   await page.getByText('Change settings').click()
-  await page.getByRole('button', { name: 'Resize', exact: true }).click()
+  await use(page, 'Resize')
   await page.getByRole('button', { name: 'Custom' }).click()
   await page.getByLabel('Width (mm)').fill('160')
   await page.getByLabel('Height (mm)').fill('208')
@@ -113,31 +117,28 @@ test('size limit, missed target and custom paper in a compact window', async ({ 
   await expect(page.locator('.mat canvas')).toHaveCSS('opacity', '1')
   if (process.env.M2_SCREENSHOTS) await page.screenshot({ path: 'tmp/m2/compact.png' })
 })
-// The desktop dialog plugin replaces confirm with a function returning a promise.
-test('Cancel keeps an unsaved result and OK discards it', async ({ page }) => {
-  await page.evaluate(() => {
-    const host = window as any
-    host.asked = 0
-    host.confirm = () => new Promise((done) => (host.asked++, (host.answer = done)))
-  })
-  const answer = (value: boolean) => page.evaluate((v) => (window as any).answer(v), value)
-  const discarded = () =>
+test('closing a tool keeps its result, and changing the settings does not', async ({ page }) => {
+  const calls = (name: string) =>
     page.evaluate(
-      () => (window as any).calls.filter(([cmd]: any) => cmd === 'discard_result').length,
+      (name) =>
+        (window as any).calls.filter(([cmd]: any) => cmd === name).map(([, args]: any) => args),
+      name,
     )
-  await page.getByRole('button', { name: 'Compress', exact: true }).click()
-  await page.getByRole('button', { name: 'Compress PDF', exact: true }).click()
-  await expect(page.getByText('Ready to save')).toBeVisible()
-  const close = page.getByRole('button', { name: 'Close size tools' })
-  await close.click()
-  await close.click()
-  expect(await page.evaluate(() => (window as any).asked)).toBe(1)
-  await answer(false)
-  await close.click()
-  await expect.poll(() => page.evaluate(() => (window as any).asked)).toBe(2)
-  await expect(page.getByText('Ready to save')).toBeVisible()
-  expect(await discarded()).toBe(0)
-  await answer(true)
-  await expect(page.getByText('Ready to save')).toHaveCount(0)
-  expect(await discarded()).toBe(1)
+  page.on('dialog', () => {
+    throw Error('Nothing is lost, so nothing needs to be asked')
+  })
+  const button = (name: string) => page.getByRole('button', { name, exact: true })
+  await use(page, 'Compress')
+  await button('Compress PDF').click()
+  await expect(page.getByText('File made smaller')).toBeVisible()
+  await button('Change settings').click()
+  expect(await calls('discard_result')).toEqual([{ id: 2 }])
+  await expect(button('Save a copy')).toBeDisabled()
+  await button('Compress PDF').click()
+  await expect(button('Save 1 change')).toBeEnabled()
+  await button('Close size tools').click()
+  await expect(page.locator('.sizePanel')).toHaveCount(0)
+  await expect(button('Save 1 change')).toBeVisible()
+  expect(await calls('keep_result')).toEqual([{ id: 1, result: 3 }])
+  expect(await calls('discard_result')).toHaveLength(1)
 })

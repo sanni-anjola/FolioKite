@@ -1,0 +1,141 @@
+/* With files to go on with, the invitation gives up half of its width. */
+.withRecents {
+  place-items: start center;
+}
+.withRecents .welcome {
+  width: min(1080px, 100%);
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 16px 28px;
+}
+.withRecents .dropArea {
+  height: 100%;
+  min-height: 330px;
+}
+.withRecents .invitation h1 {
+  font-size: 27px;
+  letter-spacing: -1px;
+}
+.withRecents .invitation .kite {
+  width: 92px;
+}
+.withRecents .quickTools,
+.withRecents .sample {
+  margin: 0;
+}
+.withRecents .quickTools {
+  align-items: stretch;
+}
+.withRecents .landscape {
+  width: 170%;
+  left: -35%;
+}
+.recents {
+  min-width: 0;
+  font-size: 14px;
+}
+.recents h2 {
+  font-size: 19px;
+  letter-spacing: -0.4px;
+  margin: 2px 2px 12px;
+}
+.recents ul {
+  list-style: none;
+  margin: 0 0 10px;
+  padding: 0;
+  display: grid;
+  gap: 10px;
+}
+.recents li {
+  position: relative;
+}
+.recent {
+  width: 100%;
+  justify-content: flex-start;
+  gap: 14px;
+  padding: 11px 48px 11px 13px;
+  text-align: left;
+  border: 1px solid var(--line);
+  border-radius: 15px;
+  background: var(--panel);
+}
+.recent:hover {
+  border-color: var(--brand);
+}
+.recent i {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 38px;
+  height: 48px;
+  border-radius: 4px 11px 4px 4px;
+  background: var(--accent);
+  color: var(--brand);
+  font-size: 17px;
+  font-style: normal;
+  font-weight: 700;
+}
+.recent > span {
+  flex: 1;
+  min-width: 0;
+}
+.recent strong {
+  display: block;
+  font-size: 15px;
+  font-weight: 650;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.recent small {
+  display: block;
+  margin: 2px 0 7px;
+  font-size: 13px;
+  color: var(--muted);
+}
+.progress,
+.progress span {
+  display: block;
+  height: 4px;
+  border-radius: 4px;
+}
+.progress {
+  background: var(--line);
+}
+.progress span {
+  background: var(--brand);
+}
+.recents li > .icon {
+  position: absolute;
+  right: 8px;
+  top: 8px;
+  width: 32px;
+  height: 32px;
+  color: var(--muted);
+}
+.recents li > .icon svg {
+  width: 16px;
+}
+.recents p {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+  margin: 10px 2px 0;
+  color: var(--muted);
+  font-size: 13px;
+}
+.recents > .checkLink {
+  font-size: 13px;
+  margin-left: 2px;
+}
+@media (max-width: 800px) {
+  .withRecents .welcome {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .withRecents .dropArea {
+    min-height: 250px;
+  }
+  .withRecents .invitation .kite {
+    display: none;
+  }
+}

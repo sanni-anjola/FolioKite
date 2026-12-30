@@ -1,5 +1,6 @@
 //! Desktop PDF jobs. Only pass trusted engine locations and user-selected paths.
 use foliokite_core::rotation::Rotation;
+use protection::{Password, Permissions, SourceFile};
 use std::{
     ffi::OsStr,
     fs::{self, File},
@@ -12,7 +13,7 @@ use std::{
 };
 
 type Result<T> = std::result::Result<T, String>;
-const INVALID: &str = "Couldn’t read this PDF. Check that it opens without a password.";
+const INVALID: &str = "This PDF is damaged or uses an unsupported security method.";
 const CHANGED: &str = "This PDF changed on disk. Reopen it before continuing.";
 const WRITE_ERROR: &str = "Couldn’t write a copy. Check free space and folder permissions.";
 const PREVIEW_LIMIT: u64 = 64 * 1024 * 1024;
@@ -26,6 +27,37 @@ fn run(
     timeout: u64,
     error: &str,
 ) -> Result<Vec<u8>> {
+    run_private(cmd, limit, cancel, timeout, error, &[])
+}
+
+fn run_private(
+    cmd: &mut Command,
+    limit: u64,
+    cancel: &AtomicBool,
+    timeout: u64,
+    error: &str,
+    input: &[u8],
+) -> Result<Vec<u8>> {
+    let (status, bytes) = execute(cmd, limit, cancel, timeout, error, input)?;
+    if !status.success() {
+        return Err(error.into());
+    }
+    Ok(bytes)
+}
+
+// Only short, bounded job records go down this private pipe. Never
+// append their contents to argv, environment, disk-backed files or diagnostics.
+fn execute(
+    cmd: &mut Command,
+    limit: u64,
+    cancel: &AtomicBool,
+    timeout: u64,
+    error: &str,
+    input: &[u8],
+) -> Result<(std::process::ExitStatus, Vec<u8>)> {
+    if input.len() > 2048 {
+        return Err(error.into());
+    }
     if cancel.load(Ordering::Relaxed) {
         return Err("Cancelled".into());
     }
@@ -35,22 +67,38 @@ fn run(
         cmd.creation_flags(0x08000000);
     }
     let mut child = cmd
-        .stdin(Stdio::null())
+        .stdin(if input.is_empty() {
+            Stdio::null()
+        } else {
+            Stdio::piped()
+        })
         .stderr(Stdio::null())
         .stdout(Stdio::piped())
         .spawn()
         .map_err(|_| {
             if Path::new(cmd.get_program()).file_stem() == Some(OsStr::new("tesseract")) {
                 ocr::MISSING
+            } else if Path::new(cmd.get_program()).file_stem() == Some(OsStr::new("signatures")) {
+                "The digital signature engine is unavailable. Check your installation."
             } else {
                 "The qpdf engine is unavailable. Reinstall FolioKite or install qpdf."
             }
         })?;
-    let output = child.stdout.take().unwrap();
+    if let Some(mut pipe) = child.stdin.take()
+        && pipe.write_all(input).is_err()
+    {
+        let _ = child.kill();
+        let _ = child.wait();
+        return Err(error.into());
+    }
+    let mut output = child.stdout.take().unwrap();
     // Drain concurrently to avoid blocking on a full pipe. Closing an oversized
     // stream makes the writer stop, even when a page references huge resources.
     let reader = thread::spawn(move || {
         let mut buf = vec![];
+        if limit == 0 {
+            return std::io::copy(&mut output, &mut std::io::sink()).map(|_| buf);
+        }
         output.take(limit + 1).read_to_end(&mut buf).map(|_| buf)
     });
     let start = Instant::now();
@@ -77,10 +125,7 @@ fn run(
                     }
                     .into());
                 }
-                if !status.success() {
-                    return Err(error.into());
-                }
-                return Ok(buf);
+                return Ok((status, buf));
             }
             Ok(None) => thread::sleep(Duration::from_millis(6)),
             Err(_) => {
@@ -108,7 +153,10 @@ fn count(mut engine: Command, file: &Path, cancel: &AtomicBool) -> Result<u32> {
         90,
         INVALID,
     )?;
-    String::from_utf8_lossy(&output)
+    parse_count(&output)
+}
+fn parse_count(output: &[u8]) -> Result<u32> {
+    String::from_utf8_lossy(output)
         .trim()
         .parse::<u32>()
         .ok()
@@ -125,6 +173,12 @@ pub struct Document {
     pub name: String,
     /// qpdf had to recover the file structure. Pages could be missing.
     pub repaired: bool,
+    pub read_only: Option<&'static str>,
+    pub form: Option<forms::Form>,
+    pub permissions: Option<Permissions>,
+    /// Content was removed for good, here or in the file this was made from.
+    redacted: bool,
+    password: Option<Password>,
     _workspace: Option<tempfile::TempDir>,
     image: Option<(PathBuf, u64, SystemTime)>,
 }
@@ -140,6 +194,21 @@ impl Document {
     }
 
     pub fn open(engine: PathBuf, path: PathBuf, cancel: &AtomicBool) -> Result<Self> {
+        let doc = Self::open_reader(engine, path, cancel)?;
+        doc.editable()?;
+        Ok(doc)
+    }
+
+    pub fn open_reader(engine: PathBuf, path: PathBuf, cancel: &AtomicBool) -> Result<Self> {
+        Self::open_with_password(engine, path, None, cancel)
+    }
+
+    pub fn open_with_password(
+        engine: PathBuf,
+        path: PathBuf,
+        password: Option<Password>,
+        cancel: &AtomicBool,
+    ) -> Result<Self> {
         // Windows canonical paths start with \\?\. qpdf treats that question mark
         // as a wildcard and then cannot find the file, so use the plain form.
         let path = dunce::canonicalize(path).map_err(|_| "This file is unavailable.")?;
@@ -159,30 +228,29 @@ impl Document {
         if &header != b"%PDF-" {
             return Err(INVALID.into());
         }
-        let strict = count(Command::new(&engine), &path, cancel);
+        let source = SourceFile {
+            engine: &engine,
+            path: &path,
+            password: password.as_ref(),
+        };
+        let encrypted = source.probe(cancel)?;
+        let reader::Inspection {
+            mut read_only,
+            permissions,
+            mut form,
+        } = reader::inspect(&source, encrypted, cancel)?;
+        let strict = source.count(false, cancel);
         let repaired = strict.is_err();
-        let pages = strict.or_else(|_| count(tolerant(&engine), &path, cancel))?;
-        let json = run(
-            tolerant(&engine)
-                .args(["--json", "--json-key=acroform", "--json-key=encrypt"])
-                .arg(&path),
-            1024 * 1024,
-            cancel,
-            90,
-            INVALID,
-        )?;
-        let flags: serde_json::Value = serde_json::from_slice(&json).map_err(|_| INVALID)?;
-        if flags["acroform"]["hasacroform"] != false || flags["encrypt"]["encrypted"] != false {
-            return Err(
-                "Encrypted, signed or interactive PDFs aren’t supported in this version.".into(),
-            );
+        if repaired && form.take().is_some() {
+            read_only = Some("Damaged form · filling is unavailable");
         }
+        let pages = strict.or_else(|_| source.count(true, cancel))?;
         let name = path
             .file_name()
             .unwrap_or_default()
             .to_string_lossy()
             .into_owned();
-        Ok(Self {
+        let doc = Self {
             engine,
             path,
             modified,
@@ -190,9 +258,16 @@ impl Document {
             bytes: meta.len(),
             name,
             repaired,
+            read_only,
+            form,
+            permissions,
+            redacted: false,
+            password,
             _workspace: None,
             image: None,
-        })
+        };
+        doc.unchanged()?;
+        Ok(doc)
     }
 
     fn qpdf(&self) -> Command {
@@ -218,17 +293,19 @@ impl Document {
         if page == 0 || page > self.pages {
             return Err("Page out of range.".into());
         }
-        run(
-            self.qpdf()
-                .args(["--empty", "--pages"])
-                .arg(&self.path)
-                .arg(page.to_string())
-                .args(["--", "-"]),
+        let mut cmd = self.qpdf();
+        cmd.args(["--empty", "--pages"]).arg(&self.path);
+        let input = self.source().credentials(&mut cmd);
+        let bytes = run_private(
+            cmd.arg(page.to_string()).args(["--", "-"]),
             PREVIEW_LIMIT,
             cancel,
             90,
             INVALID,
-        )
+            &input,
+        )?;
+        self.unchanged()?;
+        Ok(bytes)
     }
 
     pub fn copy(
@@ -270,6 +347,38 @@ impl Document {
         Ok(ranges)
     }
 
+    fn write_patch(
+        &self,
+        patch: &serde_json::Value,
+        plan: &Rotation,
+        path: &Path,
+        cancel: &AtomicBool,
+    ) -> Result<()> {
+        // qpdf requires a seekable patch file. Keep it inside the private
+        // session and unlink immediately after writing the staged copy.
+        let folder = workspace::directory().map_err(|_| WRITE_ERROR)?;
+        let mut file = tempfile::NamedTempFile::new_in(folder.path()).map_err(|_| WRITE_ERROR)?;
+        serde_json::to_writer(&mut file, patch).map_err(|_| WRITE_ERROR)?;
+        file.flush().map_err(|_| WRITE_ERROR)?;
+        let mut option = std::ffi::OsString::from("--update-from-json=");
+        option.push(file.path());
+        let mut cmd = Command::new(&self.engine);
+        let _angles = self.rotations(&mut cmd, plan)?;
+        run(
+            cmd.arg(&self.path)
+                .arg(option)
+                .args(["--stream-data=preserve", "--min-version=1.5"])
+                .arg(path),
+            1024,
+            cancel,
+            3600,
+            WRITE_ERROR,
+        )?;
+        drop(file);
+        drop(folder);
+        Ok(())
+    }
+
     fn validate(&self, path: &Path, cancel: &AtomicBool) -> Result<()> {
         self.validate_pages(path, self.pages, cancel)
     }
@@ -293,6 +402,7 @@ impl Document {
         cancel: &AtomicBool,
         write: impl FnOnce(&Path) -> Result<()>,
     ) -> Result<u64> {
+        self.editable()?;
         if !dest
             .extension()
             .is_some_and(|s| s.eq_ignore_ascii_case("pdf"))
@@ -328,10 +438,13 @@ fn commit(
     }
 
     let parent = dest.parent().ok_or(WRITE_ERROR)?;
-    let temp = tempfile::Builder::new()
-        .prefix(".foliokite-")
-        .tempfile_in(parent)
-        .map_err(|_| WRITE_ERROR)?;
+    let mut temp = tempfile::Builder::new();
+    temp.prefix(".foliokite-");
+    // A temporary file is private. A saved copy gets the usual permissions, so
+    // that others can open it in a shared folder. The system applies the umask.
+    #[cfg(unix)]
+    temp.permissions(std::os::unix::fs::PermissionsExt::from_mode(0o666));
+    let temp = temp.tempfile_in(parent).map_err(|_| WRITE_ERROR)?;
     write(temp.path())?;
     temp.as_file().sync_all().map_err(|_| WRITE_ERROR)?;
 
@@ -341,59 +454,29 @@ fn commit(
     let file = match temp.persist_noclobber(dest) {
         Ok(file) => file,
         Err(e) if e.error.kind() == ErrorKind::AlreadyExists => return Err(COLLISION.into()),
-        // On macOS and Linux, exFAT and FAT drives have neither exclusive
-        // renames nor hard links. Windows moves without replacing on any drive.
-        #[cfg(unix)]
-        Err(e) => claim(e.file, dest, || ())?,
-        #[cfg(not(unix))]
-        Err(_) => return Err(WRITE_ERROR.into()),
+        // A placeholder followed by rename has a race with other writers.
+        Err(_) => return Err("Can’t safely save here. Choose another folder or drive.".into()),
     };
     Ok(file.metadata().map_err(|_| WRITE_ERROR)?.len())
 }
 
-/// Reserve the name with an exclusive create, which works on every filesystem,
-/// then swap the finished file into place. Only ever replace or remove our own
-/// empty placeholder, so another app's file survives if it takes the name.
-///
-/// These drives offer no atomic swap. The check and the rename are separate
-/// calls, and losing power between reserving and renaming can leave an empty
-/// file. It never leaves a partial PDF.
-#[cfg(unix)]
-fn claim(temp: tempfile::NamedTempFile, dest: &Path, reserved: impl FnOnce()) -> Result<File> {
-    use std::os::unix::fs::MetadataExt;
-    let placeholder = File::create_new(dest).map_err(|e| {
-        if e.kind() == ErrorKind::AlreadyExists {
-            COLLISION
-        } else {
-            WRITE_ERROR
-        }
-    })?;
-    // FAT drives can give every empty file the same number, so size counts too.
-    let ours = || {
-        let (Ok(held), Ok(found)) = (placeholder.metadata(), dest.symlink_metadata()) else {
-            return false;
-        };
-        found.is_file()
-            && found.len() == 0
-            && (held.dev(), held.ino()) == (found.dev(), found.ino())
-    };
-    reserved();
-    if !ours() {
-        return Err(COLLISION.into());
-    }
-    temp.persist(dest).map_err(|_| {
-        if ours() {
-            let _ = fs::remove_file(dest);
-        }
-        WRITE_ERROR.into()
-    })
-}
-
+mod appearance;
+pub mod changes;
 mod density;
+mod geometry;
+use geometry::Geometry;
+pub mod forms;
+pub mod marks;
 pub mod ocr;
 pub mod optimize;
 pub mod organize;
 pub mod photo;
+pub mod protection;
+mod reader;
+pub mod redact;
+pub use reader::fingerprint;
+pub mod review;
+pub mod signatures;
 pub mod workspace;
 
 #[cfg(test)]
@@ -416,59 +499,34 @@ mod tests {
         assert_eq!(fs::read_dir(folder.path()).unwrap().count(), 0);
     }
     #[cfg(unix)]
-    fn staged(folder: &Path, data: &[u8]) -> tempfile::NamedTempFile {
-        let mut temp = tempfile::NamedTempFile::new_in(folder).unwrap();
-        temp.write_all(data).unwrap();
-        temp
+    #[test]
+    fn saved_copies_have_the_usual_permissions() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = tempfile::tempdir().unwrap();
+        let mode = |path: &Path| fs::metadata(path).unwrap().permissions().mode() & 0o777;
+        let usual = dir.path().join("usual.pdf");
+        fs::write(&usual, "x").unwrap();
+        let out = dir.path().join("copy.pdf");
+        commit(&out, &AtomicBool::new(false), |path| {
+            fs::write(path, "x").map_err(|e| e.to_string())
+        })
+        .unwrap();
+        assert_eq!(mode(&out), mode(&usual));
     }
-    /// Everything the fallback promises, on whichever drive holds `folder`.
-    #[cfg(unix)]
-    fn check_claims(folder: &Path) {
-        let out = folder.join("copy.pdf");
-        let files = || {
-            let names = fs::read_dir(folder).unwrap().flatten();
-            // macOS keeps its own folders on external drives.
-            names
-                .filter(|f| !f.file_name().to_string_lossy().starts_with(['.', '$']))
-                .count()
-        };
-        claim(staged(folder, b"new"), &out, || ()).unwrap();
-        assert_eq!(fs::read(&out).unwrap(), b"new");
-        // The name was already taken.
-        fs::write(&out, b"other").unwrap();
-        assert_eq!(
-            claim(staged(folder, b"new"), &out, || ()).unwrap_err(),
-            COLLISION
-        );
-        assert_eq!(fs::read(&out).unwrap(), b"other");
-        fs::remove_file(&out).unwrap();
-        // Another app writes into the placeholder, or swaps in its own file.
-        let result = claim(staged(folder, b"new"), &out, || {
-            fs::write(&out, b"typed").unwrap()
-        });
-        assert_eq!(result.unwrap_err(), COLLISION);
-        assert_eq!(fs::read(&out).unwrap(), b"typed");
-        fs::remove_file(&out).unwrap();
-        let other = folder.join("other.pdf");
-        let result = claim(staged(folder, b"new"), &out, || {
-            fs::write(&other, b"moved").unwrap();
-            fs::rename(&other, &out).unwrap();
-        });
-        assert_eq!(result.unwrap_err(), COLLISION);
-        assert_eq!(fs::read(&out).unwrap(), b"moved");
-        fs::remove_file(&out).unwrap();
-        // The finished file vanishes, so the final rename fails.
-        let temp = staged(folder, b"new");
-        let path = temp.path().to_owned();
-        let result = claim(temp, &out, || fs::remove_file(&path).unwrap());
-        assert_eq!(result.unwrap_err(), WRITE_ERROR);
-        assert_eq!(files(), 0);
-        // Many saves race for one name. One wins, and its file is complete.
+    #[test]
+    fn concurrent_saves_never_overwrite() {
+        let dir = tempfile::tempdir().unwrap();
+        let out = dir.path().join("copy.pdf");
         let wins = thread::scope(|scope| {
             let jobs: Vec<_> = (0..8u8)
                 .map(|n| {
                     let out = &out;
-                    scope.spawn(move || claim(staged(folder, &[n; 4096]), out, || ()).is_ok())
+                    scope.spawn(move || {
+                        commit(out, &AtomicBool::new(false), |path| {
+                            fs::write(path, [n; 4096]).map_err(|e| e.to_string())
+                        })
+                        .is_ok()
+                    })
                 })
                 .collect();
             jobs.into_iter()
@@ -477,36 +535,22 @@ mod tests {
                 .count()
         });
         assert_eq!(wins, 1);
-        let data = fs::read(&out).unwrap();
-        assert!(data.len() == 4096 && data.iter().all(|b| *b == data[0]));
-        assert_eq!(files(), 1);
-        fs::remove_file(&out).unwrap();
+        let data = fs::read(out).unwrap();
+        assert_eq!(data.len(), 4096);
+        assert!(data.iter().all(|b| *b == data[0]));
     }
-    #[cfg(unix)]
-    #[test]
-    fn claiming_a_name_never_replaces_a_file() {
-        check_claims(tempfile::tempdir().unwrap().path());
-    }
-    /// Set FOLIOKITE_EXFAT to a folder on a mounted exFAT or FAT volume.
     #[cfg(unix)]
     #[test]
     #[ignore = "Needs a mounted exFAT volume"]
     fn exfat_volume() {
         let folder = PathBuf::from(std::env::var_os("FOLIOKITE_EXFAT").unwrap());
-        // Prove this drive really takes the fallback.
-        let probe = staged(&folder, b"new").persist_noclobber(folder.join("probe.pdf"));
-        assert_ne!(probe.unwrap_err().error.kind(), ErrorKind::AlreadyExists);
-        check_claims(&folder);
-        let out = folder.join("copy.pdf");
-        let save = |data: &'static [u8]| {
-            commit(&out, &AtomicBool::new(false), move |path| {
-                fs::write(path, data).map_err(|e| e.to_string())
-            })
-        };
-        assert_eq!(save(b"new").unwrap(), 3);
-        assert_eq!(save(b"other").unwrap_err(), COLLISION);
-        assert_eq!(fs::read(&out).unwrap(), b"new");
-        fs::remove_file(out).unwrap();
+        let dir = tempfile::tempdir_in(folder).unwrap();
+        let out = dir.path().join("copy.pdf");
+        let result = commit(&out, &AtomicBool::new(false), |path| {
+            fs::write(path, b"new").map_err(|e| e.to_string())
+        });
+        assert!(result.unwrap_err().contains("another folder"));
+        assert!(!out.exists());
     }
     #[test]
     fn destination_appearing_mid_write_is_preserved() {

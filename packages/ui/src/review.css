@@ -1,0 +1,175 @@
+.reviewLayer {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+
+  overflow: hidden;
+}
+.reviewLayer.drawReview {
+  pointer-events: auto;
+  touch-action: none;
+  cursor: crosshair;
+}
+.reviewLayer.drawReview .reviewArt {
+  pointer-events: none;
+}
+
+.reviewLayer.selectText .reviewArt {
+  pointer-events: visiblePainted;
+  cursor: pointer;
+}
+.reviewArt.chosen {
+  outline: 1.5px dashed #19755f;
+  outline-offset: 3px;
+}
+.comments {
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+.comments > * {
+  flex: none;
+}
+.commentsHead {
+  display: flex;
+  align-items: center;
+  margin: 16px -8px 6px 0;
+  font-size: 13px;
+}
+.commentsHead h3 {
+  flex: 1;
+  margin: 0;
+}
+.commentsHead span {
+  margin-right: 6px;
+  color: var(--muted);
+  white-space: nowrap;
+}
+.comments .commentsHead .icon,
+.commentList .icon {
+  width: 28px;
+  height: 28px;
+  padding: 4px;
+}
+.commentsHead .icon svg,
+.commentList .icon svg {
+  width: 16px;
+}
+.commentList {
+  overflow: auto;
+  margin: 0 -10px -24px;
+  padding: 0 10px 14px;
+  flex: 1;
+  min-height: 0;
+  font-size: 13px;
+}
+.commentList article {
+  border-radius: 11px;
+  border: 1px solid var(--line);
+  margin: 4px 0 9px;
+  overflow: hidden;
+}
+.commentList article[aria-current='true'] {
+  border-color: var(--brand);
+  background: var(--accent);
+}
+.commentTarget {
+  padding: 12px;
+  width: 100%;
+  display: grid;
+  gap: 8px;
+  justify-content: stretch;
+  text-align: left;
+  overflow-wrap: anywhere;
+  line-height: 1.45;
+}
+.commentTarget:hover {
+  background: var(--accent);
+}
+.commentTarget strong {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+  font-size: 13px;
+}
+.commentTarget i {
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+}
+.commentTarget small {
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 500;
+  max-height: 4em;
+  overflow: auto;
+}
+.commentTarget strong small {
+  margin-left: auto;
+}
+.commentTarget span {
+  white-space: pre-wrap;
+  max-height: 12em;
+  overflow: auto;
+}
+.commentList article > div {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin: 0 9px 7px;
+}
+.commentList .toolBtn {
+  color: var(--brand);
+  font-size: 12px;
+  height: 27px;
+  padding: 0 5px;
+}
+.emptyComments {
+  text-align: center;
+  line-height: 1.6;
+  color: var(--muted);
+  padding: 48px 12px;
+}
+.emptyComments svg {
+  display: block;
+  margin: 0 auto 15px;
+  width: 34px;
+  height: 34px;
+  color: var(--brand);
+}
+.emptyComments strong {
+  font-size: 14px;
+  color: var(--ink);
+}
+.emptyComments p {
+  margin-top: 5px;
+}
+.commentDialog textarea {
+  display: block;
+  resize: vertical;
+  font: inherit;
+  width: 100%;
+  margin: 18px 0;
+  padding: 12px;
+  min-height: 130px;
+  border: 1px solid var(--line);
+  background: var(--bg);
+  color: var(--ink);
+  border-radius: 8px;
+}
+.commentDialog .row {
+  justify-content: flex-end;
+  gap: 10px;
+}
+.commentDialog .primary {
+  padding: 10px 14px;
+  font-size: 14px;
+}
+.overlayFrame.reviewing {
+  mix-blend-mode: multiply;
+}
+.reviewing:has(.selectText) .pdfLink {
+  pointer-events: none;
+}

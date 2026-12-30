@@ -29,6 +29,8 @@
           "permissions": [
             "core:event:allow-listen",
             "core:event:allow-unlisten",
+            "core:window:allow-set-fullscreen",
+            "core:window:allow-is-fullscreen",
             "dialog:allow-message"
           ]
         }
@@ -38,6 +40,16 @@
   },
   "bundle": {
     "active": true,
+    "fileAssociations": [
+      {
+        "ext": ["pdf"],
+        "contentTypes": ["com.adobe.pdf"],
+        "name": "PDF document",
+        "role": "Viewer",
+        "rank": "Alternate",
+        "mimeType": "application/pdf"
+      }
+    ],
     "resources": ["THIRD-PARTY-NOTICES.txt"],
     "targets": [
       "deb"
@@ -54,9 +66,10 @@
         "depends": [
           "libwebkit2gtk-4.1-0",
           "libgtk-3-0t64 | libgtk-3-0",
-          "qpdf (>= 11)",
+          "qpdf (>= 11.7)",
           "tesseract-ocr (>= 5)",
-          "tesseract-ocr-eng"
+          "tesseract-ocr-eng",
+          "tzdata"
         ]
       }
     },

@@ -3,6 +3,8 @@ import { CheckCircle2, ChevronRight, ScanText, X } from 'lucide-react'
 import type { DocumentInfo, OcrSummary, OcrTools, Output, Rotation, Word } from '@foliokite/client'
 import { ranges } from './pages'
 import { size } from './App'
+import { GoOn } from './ToolPanel'
+import { PanelHead } from './ToolsPanel'
 import './ocr.css'
 
 interface Props {
@@ -20,7 +22,10 @@ interface Props {
   onResult: (output: Output) => void
   highlight: (word: Word) => void
   save: () => void
+  next: () => void
   saved: boolean
+  /** Make other changes part of the file first. */
+  before: () => Promise<unknown>
 }
 
 function Transcript({
@@ -90,7 +95,9 @@ export function OcrPanel({
   onResult,
   highlight,
   save,
+  next,
   saved,
+  before,
 }: Props) {
   const current = useRef(page)
   current.current = page
@@ -130,6 +137,7 @@ export function OcrPanel({
         setStatus({ done, total: numbers.length, stage, start })
       progress(0, 'Preparing pages')
       try {
+        await before()
         const result = await tools.run(doc.id, plan, numbers, progress)
         setSummary(result.summary)
         if (result.output) {
@@ -163,12 +171,12 @@ export function OcrPanel({
   )
   return (
     <section className="sizePanel ocrPanel" aria-label="OCR">
-      <div className="row">
-        <h2>{output ? 'Review text' : 'Recognize text'}</h2>
-        <button className="icon" aria-label="Close OCR" disabled={running} onClick={close}>
-          <X />
-        </button>
-      </div>
+      <PanelHead
+        title={output ? 'Review text' : 'Recognize text'}
+        label="Close OCR"
+        close={close}
+        disabled={running}
+      />
       {running ? (
         <div role="status">
           <strong>{stopping ? 'Stopping OCR…' : status.stage}</strong>
@@ -230,13 +238,8 @@ export function OcrPanel({
           )}
           {output && summary ? (
             <>
-              <button className="primary" onClick={save}>
-                {saved ? 'Save another copy' : 'Save searchable copy'}
-              </button>
-              <small>
-                {saved ? 'Saved · ' : ''}
-                {size(output.bytes)} · Original scan quality
-              </small>
+              <small>{size(output.bytes)} · Original scan quality</small>
+              <GoOn {...{ saved, save, next }} />
               <h3>Page {page}</h3>
               {summary.existing.includes(page) ? (
                 <p>Existing text preserved. OCR skipped this page.</p>

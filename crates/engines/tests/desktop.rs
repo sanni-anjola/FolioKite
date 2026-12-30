@@ -167,3 +167,69 @@ fn release_workloads() {
         );
     }
 }
+
+#[test]
+fn bounded_range_reads_and_revision_checks() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("some notes.pdf");
+    fs::write(&path, SAMPLE).unwrap();
+    let doc = Document::open_reader(engine(), path.clone(), &AtomicBool::new(false)).unwrap();
+    assert_eq!(doc.read_range(3, 10).unwrap(), SAMPLE[3..13]);
+    assert!(doc.read_range(0, 0).is_err());
+    assert!(doc.read_range(0, 1_048_577).is_err());
+    assert!(doc.read_range(u64::MAX, 10).is_err());
+    assert!(doc.read_range(doc.bytes - 1, 2).is_err());
+    assert!(doc.outline().unwrap().is_array());
+    fs::write(path, b"changed").unwrap();
+    assert!(doc.read_range(0, 1).is_err());
+}
+
+#[test]
+fn reader_never_rewrites_a_form_or_certified_document() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("form.pdf");
+    let cancel = AtomicBool::new(false);
+    for (entry, signed) in [
+        ("/AcroForm << /Fields [6 0 R] >>", false),
+        ("/Perms << /DocMDP 4 0 R >>", true),
+        ("/AcroForm << /Fields [5 0 R] >>", true),
+    ] {
+        let widgets = if entry.contains("5 0 R") {
+            "/Annots [5 0 R]"
+        } else if entry.contains("6 0 R") {
+            "/Annots [6 0 R]"
+        } else {
+            ""
+        };
+        // Structural fixture only. No certificate or cryptographic validity is implied.
+        let pdf = format!(
+            "%PDF-1.6
+1 0 obj << /Type /Catalog /Pages 2 0 R {entry} >> endobj
+2 0 obj << /Type /Pages /Kids [3 0 R] /Count 1 >> endobj
+3 0 obj << /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] {widgets} >> endobj
+4 0 obj << /Type /Sig >> endobj
+5 0 obj << /Type /Annot /Subtype /Widget /Rect [20 20 80 80] /FT /Sig /T (Sample) /V 4 0 R >> endobj
+6 0 obj << /Type /Annot /Subtype /Widget /Rect [20 20 80 80] /FT /Tx /T (Name) >> endobj
+trailer << /Size 7 /Root 1 0 R >>
+%%EOF
+"
+        );
+        fs::write(&path, &pdf).unwrap();
+        let doc = Document::open_reader(engine(), path.clone(), &cancel).unwrap();
+        let reason = doc.read_only.unwrap();
+        assert_eq!(reason.contains("Signature present · not verified"), signed);
+        assert_eq!(doc.read_range(0, 5).unwrap(), b"%PDF-");
+        assert!(Document::open(engine(), path.clone(), &cancel).is_err());
+        assert!(
+            doc.copy(
+                &Rotation::default(),
+                &dir.path().join("out.pdf"),
+                &cancel,
+                |_| {}
+            )
+            .is_err()
+        );
+        assert!(!dir.path().join("out.pdf").exists());
+        assert_eq!(fs::read_to_string(&path).unwrap(), pdf);
+    }
+}

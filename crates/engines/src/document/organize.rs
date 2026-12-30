@@ -27,6 +27,7 @@ pub fn validate(inputs: &Inputs, pages: &[Page]) -> Result<()> {
             return Err("Page number or rotation is out of range.".into());
         }
         if checked.insert(p.id) {
+            d.editable()?;
             d.unchanged()?
         }
     }
@@ -204,6 +205,7 @@ pub fn split(
 impl Document {
     // PDF.js can silently skip over-limit images. Refuse the page instead.
     pub fn for_render(&self, n: u32, cancel: &AtomicBool) -> Result<Vec<u8>> {
+        self.editable()?;
         let fragment = self.preview(n, cancel)?;
         let mut file = workspace::file().map_err(|_| WRITE_ERROR)?;
         file.write_all(&fragment).map_err(|_| WRITE_ERROR)?;

@@ -26,7 +26,7 @@ Use **FolioKite** for display names and **foliokite** for internal package names
 | Private 0.1 | Add JPG/PNG ↔ PDF and searchable English scans, finish installers and setup instructions | A friend on each supported OS can install and complete the two main tasks without a terminal |
 | Later releases | Batch jobs, EPUB ↔ PDF, Office imports, additional OCR languages, optional engine downloads and signed updates | Add each conversion direction only after it passes its own test set |
 
-Defer editing existing text, signing, redaction, password handling, cloud storage, accounts, subscriptions and arbitrary conversion between every format. No DRM removal. A web release has separate acceptance criteria in section 8.
+Defer editing existing text, signing, password handling, cloud storage, accounts, subscriptions and arbitrary conversion between every format. No DRM removal. A web release has separate acceptance criteria in section 8.
 
 ## 2. First-run experience and everyday use
 

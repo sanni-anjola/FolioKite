@@ -1,5 +1,7 @@
 # Development guide
 
+For work after the first beta, see the [M6 reader guide](notes/M6.md), [M7 password guide](notes/M7.md), [M8 form guide](notes/M8.md), [M9 Fill & Sign guide](notes/M9.md), [M10 review guide](notes/M10.md), [several changes in one copy](notes/one-save.md) and [reader roadmap](reader-roadmap.md).
+
 FolioKite is a [Tauri 2](https://v2.tauri.app) app with a Rust core and a React interface. It runs [qpdf](https://github.com/qpdf/qpdf) and [Tesseract](https://github.com/tesseract-ocr/tesseract) as separate programs.
 
 | Folder | Contents |
@@ -13,7 +15,7 @@ FolioKite is a [Tauri 2](https://v2.tauri.app) app with a Rust core and a React 
 
 ## Set up
 
-Install Node (see `.node-version`), pnpm (see `package.json`), Rust, the [Tauri prerequisites](https://v2.tauri.app/start/prerequisites/) for your system, qpdf 11 or newer, and Tesseract 5 with English data.
+Install Node (see `.node-version`), pnpm (see `package.json`), Rust, the [Tauri prerequisites](https://v2.tauri.app/start/prerequisites/) for your system, qpdf 11.7 or newer, Tesseract 5 with English data, and Python 3.12 for the signature tools.
 
 - **Mac:** `brew install qpdf tesseract`
 - **Windows:** `choco install qpdf tesseract`. Set `QPDF_BIN` to the folder that contains `qpdf.exe`.
@@ -23,6 +25,7 @@ Then run:
 
 ```sh
 pnpm install --frozen-lockfile
+pnpm setup:signatures
 node scripts/engine.mjs
 pnpm dev
 ```
@@ -42,7 +45,7 @@ pnpm test
 
 Some slower tests are ignored by default because they need generated scans or a special drive. Each one says what it needs. The notes for [large files](notes/M1.md) and [OCR](notes/M4.md) explain how to generate the scans.
 
-To test saving on a drive without exclusive renames, mount an exFAT volume and run:
+To test refusal on an exFAT volume without exclusive renames or hard links, mount the volume and run the following command.
 
 ```sh
 FOLIOKITE_EXFAT=/path/to/folder cargo test -p foliokite-engines --lib exfat_volume -- --ignored
