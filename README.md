@@ -1,7 +1,7 @@
 <h1 align="center">FolioKite</h1>
 
 <p align="center">
-  Compress, organize, convert and search your PDFs.<br>
+  Read, comment, fill in, sign and organize your PDFs.<br>
   Free, offline, and your files never leave your computer.
 </p>
 
@@ -13,15 +13,22 @@
 
 ## What you can do
 
+- **Read** with continuous scrolling, one, two or four pages side by side, contents, search, tabs, bookmarks and night colors. Reader mode shows just the text, and Read aloud speaks it.
+- **Comment** with highlights, notes and drawings.
+- **Fill in** forms. On scans and other PDFs without form fields, place text, ticks, dates, stamps and your handwritten signature.
+- **Redact** names, numbers or pictures, so that they are gone from the saved copy.
+- **Compare** two versions of a file and see what changed.
+- **Protect** a copy with a password, and open PDFs that need one.
 - **Compress** a PDF, with a size estimate before you start. You can also set a limit, such as 5 MB, and compare the result with the original on any page.
-- **Organize** pages by dragging them. Merge, split, extract, rotate, duplicate or remove pages.
+- **Organize** pages by dragging them. Merge, split, extract, rotate, crop, duplicate or remove pages, and add page numbers.
 - **Make scans searchable** with English text recognition (OCR). Your scanned pages keep their original quality.
 - **Convert** images to a PDF, or PDF pages to PNG or JPEG.
 - **Resize** pages to A4, A5, Letter or your own size.
+- **Check digital signatures**, or sign with your own certificate. This is experimental.
 
 FolioKite always saves a new file and never changes your original. It has no account, no ads and no uploads. It's built for large files too, and has been tested with a 1 GB, 320-page scan.
 
-![Editing a PDF in FolioKite](docs/images/editor.png)
+![Reading a PDF in FolioKite, with the tools beside the page](docs/images/editor.png)
 
 ## Install
 
@@ -63,11 +70,14 @@ Open FolioKite from your app menu, or run `foliokite`.
 
 ### Check that it works
 
-Choose **Check installation** at the bottom of the home screen. It tests the PDF and OCR tools with a built-in sample.
+Choose **Check installation** at the bottom of the home screen. It tests the PDF, OCR and signature tools with a built-in sample.
 
 ## Good to know
 
-- Password-protected PDFs, and PDFs with fillable forms or signatures, aren't supported yet.
+- You can read forms, signed PDFs and password-protected PDFs, and fill in most forms. The other editing tools are turned off for them. Forms that calculate or run scripts are read-only.
+- Look through every page of a redacted copy before you share it. Pages with a redaction become pictures, so their text can't be selected until you run OCR.
+- A handwritten signature is only a picture on the page. To prove who signed, use a digital signature. That needs a certificate in your Mac's keychain or Windows certificate store, or a security token with a PIN pad on Linux.
+- FolioKite remembers your recent files, the page you stopped at and your bookmarks. The list stays on your computer, and you can clear it or turn it off.
 - OCR reads printed English. Handwriting, tilted pages and poor scans give weaker results. FolioKite takes you to the least certain pages first and marks less certain words in gold. It can still miss mistakes, so check important names and numbers yourself.
 - Merging or reordering pages can drop bookmarks and links that point to other pages.
 

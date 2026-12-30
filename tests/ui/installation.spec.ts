@@ -81,8 +81,12 @@ for (const scheme of ['light', 'dark'] as const) {
     await page.getByText('Try a sample PDF').click()
     await expect(page.locator('.mat canvas')).toHaveCSS('opacity', '1')
     await expect(page.locator('.thumb canvas').last()).toHaveCSS('opacity', '1')
-    if (process.env.M5_GUIDE && scheme === 'light')
+    if (process.env.M5_GUIDE && scheme === 'light') {
+      await button('Got it').click()
+      await button('Tools').click()
       await page.screenshot({ path: 'docs/images/editor.png' })
+      await button('Tools').click()
+    }
     await audit(page)
     await page.locator('.percent').click()
     await button('Two pages').click()
