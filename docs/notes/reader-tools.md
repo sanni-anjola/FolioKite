@@ -1,6 +1,6 @@
 # Redact, compare, reader mode and page tools
 
-These features are in the development build, like the [reader](M6.md) they belong to. Every one of them leaves the original file as it is and saves a separate copy.
+Included since 0.2.0-beta.1, like the [reader](M6.md) these features belong to. Every one of them leaves the original file as it is and saves a separate copy.
 
 ## Redact
 

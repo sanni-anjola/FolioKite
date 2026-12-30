@@ -1,6 +1,6 @@
 # Tabs, recent files and bookmarks
 
-These features are in the development build, like the [reader](M6.md) they belong to.
+Included since 0.2.0-beta.1, like the [reader](M6.md) these features belong to.
 
 - **Tabs.** Every file opens in its own tab, up to 20. The row of tabs appears with the second file. The kite leads home and leaves files open. Closing a file with changes asks to save a copy, discard or cancel. Opening a file that is already open brings its tab to the front. Files opened from the system each get a tab, one after the other, and wait while a password is needed. Choosing several files in the picker still opens the organizer, in one tab. Close a tab with Command+W on a Mac or Ctrl+W elsewhere, and move between them with Ctrl+Tab.
 - **Continue reading.** The home screen lists the last 24 files with the page where people stopped. Remove one file, clear the list, or turn it off. Reopening a file returns to that page.
