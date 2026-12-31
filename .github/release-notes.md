@@ -4,7 +4,13 @@ FolioKite reads, marks up and edits PDFs offline. Your files stay on your comput
 
 ## What's new
 
-FolioKite is now a full PDF reader. All the tools from the first beta are still there, in one list beside the page.
+This version is faster and smaller. It has the same tools as 0.2.0-beta.1.
+
+- **Compressing** scans and **splitting** a PDF into many files are up to four times as fast.
+- **Text recognition (OCR)** works on several pages at once, and is up to three times as fast on long scans. It uses more memory while it runs.
+- **Smaller downloads:** the Mac download is 30 MB instead of 47 MB. The ones for Windows and Linux are slightly smaller.
+
+If you come from the first beta, FolioKite is now also a full PDF reader, with all its tools in one list beside the page:
 
 - **Read** with continuous scrolling, one, two or four pages side by side, contents, search, tabs, bookmarks and night colors. Reader mode shows just the text, and Read aloud speaks it.
 - **Comment** with highlights, notes and drawings.
@@ -27,13 +33,13 @@ Press **?** in an open PDF to see every keyboard shortcut.
 
 | Your computer | Download |
 | --- | --- |
-| Mac with Apple silicon (M1 or newer), macOS 15.8.2 or newer | [Download for Mac](https://github.com/sanni-anjola/FolioKite/releases/download/v{version}/FolioKite-{version}-macos-arm64.dmg) (47 MB) |
-| Windows 10 or 11, 64-bit | [Download for Windows](https://github.com/sanni-anjola/FolioKite/releases/download/v{version}/FolioKite-{version}-windows-x64-setup.exe) (41 MB) |
-| Ubuntu 24.04 or a compatible system, 64-bit | [Download for Linux](https://github.com/sanni-anjola/FolioKite/releases/download/v{version}/FolioKite-{version}-linux-x64.deb) (50 MB) |
+| Mac with Apple silicon (M1 or newer), macOS 15.8.2 or newer | [Download for Mac](https://github.com/sanni-anjola/FolioKite/releases/download/v{version}/FolioKite-{version}-macos-arm64.dmg) (30 MB) |
+| Windows 10 or 11, 64-bit | [Download for Windows](https://github.com/sanni-anjola/FolioKite/releases/download/v{version}/FolioKite-{version}-windows-x64-setup.exe) (40 MB) |
+| Ubuntu 24.04 or a compatible system, 64-bit | [Download for Linux](https://github.com/sanni-anjola/FolioKite/releases/download/v{version}/FolioKite-{version}-linux-x64.deb) (47 MB) |
 
-Intel Macs aren't supported yet. The downloads are bigger than before, mostly because the digital signature tools are included.
+Intel Macs aren't supported yet.
 
-If you have the first beta, install this version over it.
+If you have an earlier beta, install this version over it.
 
 **Mac**
 

@@ -4,7 +4,7 @@ resolver = "3"
 
 # The only place to set the app version.
 [workspace.package]
-version = "0.2.0-beta.1"
+version = "0.2.0-beta.2"
 
 [workspace.dependencies]
 serde = { version = "1", features = ["derive"] }
