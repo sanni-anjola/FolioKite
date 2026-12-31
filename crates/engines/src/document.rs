@@ -152,16 +152,6 @@ fn tolerant(engine: &Path) -> Command {
     cmd
 }
 
-fn count(mut engine: Command, file: &Path, cancel: &AtomicBool) -> Result<u32> {
-    let output = run(
-        engine.arg("--show-npages").arg(file),
-        64,
-        cancel,
-        90,
-        INVALID,
-    )?;
-    parse_count(&output)
-}
 fn parse_count(output: &[u8]) -> Result<u32> {
     String::from_utf8_lossy(output)
         .trim()
@@ -419,16 +409,25 @@ impl Document {
         self.validate_pages(path, self.pages, cancel)
     }
     fn validate_pages(&self, path: &Path, pages: u32, cancel: &AtomicBool) -> Result<()> {
-        if count(Command::new(&self.engine), path, cancel)? != pages {
-            return Err("Page count changed during export.".into());
-        }
-        run(
-            Command::new(&self.engine).arg("--check").arg(path),
+        let output = run(
+            Command::new(&self.engine)
+                .args(["--check", "--show-npages"])
+                .arg(path),
             65536,
             cancel,
             3600,
             "The copy failed validation. Your original is untouched.",
         )?;
+        let actual = String::from_utf8_lossy(&output)
+            .lines()
+            .rev()
+            .find(|line| !line.trim().is_empty())
+            .and_then(|line| line.trim().parse::<u32>().ok())
+            .filter(|n| *n > 0)
+            .ok_or(INVALID)?;
+        if actual != pages {
+            return Err("Page count changed during export.".into());
+        }
         Ok(())
     }
 
@@ -461,11 +460,11 @@ fn check_destination_space(path: &Path, bytes: u64) -> Result<()> {
     Ok(())
 }
 
-fn commit(
+fn stage_temp(
     dest: &Path,
     cancel: &AtomicBool,
     write: impl FnOnce(&Path) -> Result<()>,
-) -> Result<u64> {
+) -> Result<tempfile::NamedTempFile> {
     if cancel.load(Ordering::Relaxed) {
         return Err("Cancelled".into());
     }
@@ -483,7 +482,10 @@ fn commit(
     let temp = temp.tempfile_in(parent).map_err(|_| WRITE_ERROR)?;
     write(temp.path())?;
     temp.as_file().sync_all().map_err(|_| WRITE_ERROR)?;
+    Ok(temp)
+}
 
+fn publish_temp(temp: tempfile::NamedTempFile, dest: &Path, cancel: &AtomicBool) -> Result<u64> {
     if cancel.load(Ordering::Relaxed) {
         return Err("Cancelled".into());
     }
@@ -494,6 +496,15 @@ fn commit(
         Err(_) => return Err("Can’t safely save here. Choose another folder or drive.".into()),
     };
     Ok(file.metadata().map_err(|_| WRITE_ERROR)?.len())
+}
+
+fn commit(
+    dest: &Path,
+    cancel: &AtomicBool,
+    write: impl FnOnce(&Path) -> Result<()>,
+) -> Result<u64> {
+    let temp = stage_temp(dest, cancel, write)?;
+    publish_temp(temp, dest, cancel)
 }
 
 mod appearance;

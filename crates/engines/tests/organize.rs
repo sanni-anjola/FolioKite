@@ -121,6 +121,31 @@ fn split_preflight_and_interrupted_batch() {
     assert!(error.contains("0001.pdf"));
     assert_eq!(inspect(&one)["pages"].as_array().unwrap().len(), 2);
     assert!(!two.exists());
+
+    let c = AtomicBool::new(false);
+    let many_dir = tempfile::tempdir().unwrap();
+    let many_groups: Vec<_> = (1..=6).map(|n| vec![page(1, n, (n % 4) as u8)]).collect();
+    let stages = std::cell::RefCell::new(Vec::new());
+    let status = split(&files, &many_groups, many_dir.path(), &c, |s| {
+        stages.borrow_mut().push(s);
+    })
+    .unwrap();
+    assert!(status.contains("6 files"));
+    assert_eq!(
+        *stages.borrow(),
+        (1..=6)
+            .map(|n| format!("Saving PDF {n} of 6"))
+            .collect::<Vec<_>>()
+    );
+    for n in 1..=6u32 {
+        let part = many_dir.path().join(format!("Alpine Journal-part-{n:04}.pdf"));
+        let meta = inspect(&part);
+        assert_eq!(meta["pages"].as_array().unwrap().len(), 1);
+        assert_eq!(
+            dict(&meta, 0)["/Rotate"].as_u64().unwrap_or(0),
+            u64::from((n % 4) * 90)
+        );
+    }
 }
 
 #[test]

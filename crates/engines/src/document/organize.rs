@@ -34,64 +34,69 @@ pub fn validate(inputs: &Inputs, pages: &[Page]) -> Result<()> {
     Ok(())
 }
 
+fn assemble_into(inputs: &Inputs, pages: &[Page], path: &Path, cancel: &AtomicBool) -> Result<()> {
+    let first = &inputs[&pages[0].id];
+    let mut args = workspace::file().map_err(|_| WRITE_ERROR)?;
+    let mut plan = Rotation::default();
+    for (i, p) in pages.iter().enumerate() {
+        if p.turns != 0 {
+            plan.overrides.insert(i as u32 + 1, p.turns);
+        }
+    }
+    let mut cmd = first.qpdf();
+    // Place rotations after page selection, indexed by final position.
+    // Each run from one source becomes a single range argument. Absolute
+    // paths and ranges go into an argument file to avoid command limits.
+    for group in pages.chunk_by(|a, b| a.id == b.id) {
+        let path = inputs[&group[0].id]
+            .path
+            .to_str()
+            .filter(|s| !s.contains(['\n', '\r']))
+            .ok_or("Rename this file before combining it.")?;
+        writeln!(args, "{path}").map_err(|_| WRITE_ERROR)?;
+        let mut start = 0;
+        while start < group.len() {
+            let mut end = start;
+            while end + 1 < group.len()
+                && group[end].page.checked_add(1) == Some(group[end + 1].page)
+            {
+                end += 1
+            }
+            if start > 0 {
+                write!(args, ",").map_err(|_| WRITE_ERROR)?;
+            }
+            write!(args, "{}", group[start].page).map_err(|_| WRITE_ERROR)?;
+            if end != start {
+                write!(args, "-{}", group[end].page).map_err(|_| WRITE_ERROR)?;
+            }
+            start = end + 1;
+        }
+        writeln!(args).map_err(|_| WRITE_ERROR)?;
+    }
+    writeln!(args, "--").map_err(|_| WRITE_ERROR)?;
+    for rotate in plan.arguments(pages.len() as u32)? {
+        writeln!(args, "{rotate}").map_err(|_| WRITE_ERROR)?;
+    }
+    let mut arg = OsStr::new("@").to_os_string();
+    arg.push(args.path());
+    run(
+        cmd.args(["--decode-level=none", "--empty", "--pages"])
+            .arg(arg)
+            .arg(path),
+        1024,
+        cancel,
+        3600,
+        WRITE_ERROR,
+    )?;
+    first.validate_pages(path, pages.len() as u32, cancel)?;
+    validate(inputs, pages)
+}
+
 pub fn assemble(inputs: &Inputs, pages: &[Page], dest: &Path, cancel: &AtomicBool) -> Result<u64> {
     validate(inputs, pages)?;
     let first = &inputs[&pages[0].id];
     first.export(dest, cancel, |path| {
-        let mut args = workspace::file().map_err(|_| WRITE_ERROR)?;
-        let mut plan = Rotation::default();
-        for (i, p) in pages.iter().enumerate() {
-            if p.turns != 0 {
-                plan.overrides.insert(i as u32 + 1, p.turns);
-            }
-        }
-        let mut cmd = first.qpdf();
-        // Place rotations after page selection, indexed by final position.
-        // Each run from one source becomes a single range argument. Absolute
-        // paths and ranges go into an argument file to avoid command limits.
-        for group in pages.chunk_by(|a, b| a.id == b.id) {
-            let path = inputs[&group[0].id]
-                .path
-                .to_str()
-                .filter(|s| !s.contains(['\n', '\r']))
-                .ok_or("Rename this file before combining it.")?;
-            writeln!(args, "{path}").map_err(|_| WRITE_ERROR)?;
-            let mut start = 0;
-            while start < group.len() {
-                let mut end = start;
-                while end + 1 < group.len()
-                    && group[end].page.checked_add(1) == Some(group[end + 1].page)
-                {
-                    end += 1
-                }
-                if start > 0 {
-                    write!(args, ",").map_err(|_| WRITE_ERROR)?;
-                }
-                write!(args, "{}", group[start].page).map_err(|_| WRITE_ERROR)?;
-                if end != start {
-                    write!(args, "-{}", group[end].page).map_err(|_| WRITE_ERROR)?;
-                }
-                start = end + 1;
-            }
-            writeln!(args).map_err(|_| WRITE_ERROR)?;
-        }
-        writeln!(args, "--").map_err(|_| WRITE_ERROR)?;
-        for rotate in plan.arguments(pages.len() as u32)? {
-            writeln!(args, "{rotate}").map_err(|_| WRITE_ERROR)?;
-        }
-        let mut arg = OsStr::new("@").to_os_string();
-        arg.push(args.path());
-        run(
-            cmd.args(["--decode-level=none", "--empty", "--pages"])
-                .arg(arg)
-                .arg(path),
-            1024,
-            cancel,
-            3600,
-            WRITE_ERROR,
-        )?;
-        first.validate_pages(path, pages.len() as u32, cancel)?;
-        validate(inputs, pages)
+        assemble_into(inputs, pages, path, cancel)
     })
 }
 
@@ -194,12 +199,63 @@ pub fn split(
     }
     let first = groups.first().ok_or("Select pages to split.")?[0];
     let mut batch = Batch::new(folder, &inputs[&first.id], groups.len(), "pdf")?;
-    for (i, pages) in groups.iter().enumerate() {
-        stage(format!("Saving PDF {} of {}", i + 1, groups.len()));
-        if let Err(e) = assemble(inputs, pages, &batch.paths[i], cancel) {
+    if groups.len() == 1 {
+        stage("Saving PDF 1 of 1".into());
+        if let Err(e) = assemble(inputs, &groups[0], &batch.paths[0], cancel) {
             return Err(format!("{e} {}", batch.status()));
         }
         batch.done += 1;
+        return Ok(batch.status());
+    }
+    let workers = thread::available_parallelism()
+        .map_or(2, usize::from)
+        .min(6)
+        .min(groups.len());
+    // Stage bounded waves in parallel and publish in order so progress,
+    // cancellation, and partial-save reporting stay deterministic.
+    for (wave_index, wave) in groups.chunks(workers).enumerate() {
+        let base = wave_index * workers;
+        stage(format!("Saving PDF {} of {}", base + 1, groups.len()));
+        if cancel.load(Ordering::Relaxed) {
+            return Err(format!("Cancelled {}", batch.status()));
+        }
+        let stop = AtomicBool::new(false);
+        let staged: Vec<Result<tempfile::NamedTempFile>> = thread::scope(|scope| {
+            let jobs: Vec<_> = wave
+                .iter()
+                .enumerate()
+                .map(|(offset, pages)| {
+                    let dest = &batch.paths[base + offset];
+                    let stop = &stop;
+                    scope.spawn(move || {
+                        if cancel.load(Ordering::Relaxed) || stop.load(Ordering::Relaxed) {
+                            return Err("Cancelled".into());
+                        }
+                        let res = stage_temp(dest, cancel, |path| {
+                            assemble_into(inputs, pages, path, cancel)
+                        });
+                        if res.is_err() {
+                            stop.store(true, Ordering::Relaxed);
+                        }
+                        res
+                    })
+                })
+                .collect();
+            jobs.into_iter()
+                .map(|j| j.join().unwrap_or_else(|_| Err(WRITE_ERROR.into())))
+                .collect()
+        });
+        for (offset, item) in staged.into_iter().enumerate() {
+            let idx = base + offset;
+            if offset > 0 {
+                stage(format!("Saving PDF {} of {}", idx + 1, groups.len()));
+            }
+            let result = item.and_then(|temp| publish_temp(temp, &batch.paths[idx], cancel));
+            if let Err(e) = result {
+                return Err(format!("{e} {}", batch.status()));
+            }
+            batch.done += 1;
+        }
     }
     Ok(batch.status())
 }
