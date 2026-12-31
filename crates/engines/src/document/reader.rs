@@ -3,9 +3,9 @@ use super::*;
 use serde_json::Value;
 use std::io::{Seek, SeekFrom};
 
-fn object(source: &SourceFile, reference: &Value, cancel: &AtomicBool) -> Result<Value> {
+fn parse_ref(reference: &Value) -> Result<Option<(&str, String)>> {
     let Some(s) = reference.as_str() else {
-        return Ok(reference.clone());
+        return Ok(None);
     };
     let (id, generation) = s
         .strip_suffix(" R")
@@ -13,19 +13,40 @@ fn object(source: &SourceFile, reference: &Value, cancel: &AtomicBool) -> Result
         .ok_or(INVALID)?;
     let id = id.parse::<u32>().map_err(|_| INVALID)?;
     let generation = generation.parse::<u16>().map_err(|_| INVALID)?;
-    let raw = source.read(
-        tolerant(source.engine).args([
-            "--json",
-            "--json-key=qpdf",
-            &format!("--json-object={id},{generation}"),
-        ]),
-        2 << 20,
-        cancel,
-        30,
-        INVALID,
-    )?;
+    Ok(Some((s, format!("--json-object={id},{generation}"))))
+}
+
+fn objects(source: &SourceFile, references: &[&Value], cancel: &AtomicBool) -> Result<Vec<Value>> {
+    let mut cmd = tolerant(source.engine);
+    cmd.args(["--json", "--json-key=qpdf"]);
+    let mut refs = Vec::with_capacity(references.len());
+    let mut any = false;
+    for r in references {
+        if let Some((s, arg)) = parse_ref(r)? {
+            cmd.arg(arg);
+            refs.push(Some(s));
+            any = true;
+        } else {
+            refs.push(None);
+        }
+    }
+    if !any {
+        return Ok(references.iter().map(|r| (*r).clone()).collect());
+    }
+    let raw = source.read(&mut cmd, 2 << 20, cancel, 30, INVALID)?;
     let mut json: Value = serde_json::from_slice(&raw).map_err(|_| INVALID)?;
-    Ok(json["qpdf"][1][format!("obj:{s}")]["value"].take())
+    Ok(references
+        .iter()
+        .zip(refs)
+        .map(|(r, s)| match s {
+            Some(s) => json["qpdf"][1][format!("obj:{s}")]["value"].take(),
+            None => (*r).clone(),
+        })
+        .collect())
+}
+
+fn object(source: &SourceFile, reference: &Value, cancel: &AtomicBool) -> Result<Value> {
+    Ok(objects(source, &[reference], cancel)?.pop().unwrap())
 }
 
 /// The length with checksums of the start and the end, where a PDF keeps its
@@ -100,9 +121,13 @@ pub(super) fn inspect(
     }
     let mut catalog_form = object(source, &root["/AcroForm"], cancel)?;
     if catalog_form.is_object() {
-        for key in ["/Fields", "/CO"] {
-            catalog_form[key] = object(source, &catalog_form[key], cancel)?;
-        }
+        let mut resolved = objects(
+            source,
+            &[&catalog_form["/Fields"], &catalog_form["/CO"]],
+            cancel,
+        )?;
+        catalog_form["/CO"] = resolved.pop().unwrap();
+        catalog_form["/Fields"] = resolved.pop().unwrap();
     }
     // Pages keep their fields when a tool copies them without the form. qpdf 11,
     // which Ubuntu ships, then fails to list any, so ask only about real forms.
@@ -142,10 +167,12 @@ pub(super) fn inspect(
             // the ordinary fields would leave the two disagreeing.
             "XFA form · fill it in Adobe Acrobat"
         } else {
-            let names = object(source, &root["/Names"], cancel)?;
+            let mut resolved = objects(source, &[&root["/Names"], &root["/OpenAction"]], cancel)?;
+            let open_action = resolved.pop().unwrap();
+            let names = resolved.pop().unwrap();
             if !names["/JavaScript"].is_null()
                 || !root["/AA"].is_null()
-                || !harmless(&object(source, &root["/OpenAction"], cancel)?)
+                || !harmless(&open_action)
             {
                 forms::ACTIVE
             } else {

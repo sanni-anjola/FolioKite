@@ -331,8 +331,17 @@ fn pictures(meta: &Value) -> Result<(usize, Vec<Picture>)> {
 }
 
 impl Document {
-    pub(super) fn metadata(&self, cancel: &AtomicBool) -> Result<Value> {
+    pub(super) fn metadata(&self, cancel: &AtomicBool) -> Result<Arc<Value>> {
         self.unchanged()?;
+        check(cancel)?;
+        if let Some(cached) = self
+            .metadata_cache
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .as_ref()
+        {
+            return Ok(Arc::clone(cached));
+        }
         let buf = run(
             self.qpdf()
                 .args(["--json", "--json-key=qpdf", "--json-key=pages"])
@@ -342,10 +351,17 @@ impl Document {
             120,
             COMPLEX,
         )?;
-        let meta = parse(&buf)?;
+        let raw_len = buf.len();
+        let meta = Arc::new(parse(&buf)?);
         drop(buf);
         if meta["pages"].as_array().ok_or(INVALID)?.len() != self.pages as usize {
             return Err(INVALID.into());
+        }
+        if raw_len <= 32 << 20 {
+            *self
+                .metadata_cache
+                .lock()
+                .unwrap_or_else(|e| e.into_inner()) = Some(Arc::clone(&meta));
         }
         Ok(meta)
     }
@@ -600,7 +616,7 @@ impl Document {
         })?;
         let pdf = self.version(path, workspace, cancel)?;
         if let Task::Resize { width, height } = task {
-            resize::verify(&pdf.metadata(cancel)?, width, height)?;
+            resize::verify(&*pdf.metadata(cancel)?, width, height)?;
         }
         self.unchanged()?;
         check(cancel)?;

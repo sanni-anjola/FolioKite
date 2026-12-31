@@ -7,7 +7,10 @@ use std::{
     io::{ErrorKind, Read, Write},
     path::{Path, PathBuf},
     process::{Command, Stdio},
-    sync::atomic::{AtomicBool, Ordering},
+    sync::{
+        Arc, Mutex,
+        atomic::{AtomicBool, Ordering},
+    },
     thread,
     time::{Duration, Instant, SystemTime},
 };
@@ -185,9 +188,37 @@ pub struct Document {
     password: Option<Password>,
     _workspace: Option<tempfile::TempDir>,
     image: Option<(PathBuf, u64, SystemTime)>,
+    metadata_cache: Mutex<Option<Arc<serde_json::Value>>>,
 }
 
 impl Document {
+    pub(super) fn from_verified(
+        engine: PathBuf,
+        path: PathBuf,
+        pages: u32,
+        name: String,
+    ) -> Result<Self> {
+        let path = dunce::canonicalize(path).map_err(|_| WRITE_ERROR)?;
+        let meta = path.metadata().map_err(|_| WRITE_ERROR)?;
+        let modified = meta.modified().map_err(|_| WRITE_ERROR)?;
+        Ok(Self {
+            engine,
+            path,
+            modified,
+            pages,
+            bytes: meta.len(),
+            name,
+            repaired: false,
+            read_only: None,
+            form: None,
+            permissions: None,
+            redacted: false,
+            password: None,
+            _workspace: None,
+            image: None,
+            metadata_cache: Mutex::new(None),
+        })
+    }
     pub fn sample(engine: PathBuf, data: &[u8], cancel: &AtomicBool) -> Result<Self> {
         let dir = workspace::directory().map_err(|_| WRITE_ERROR)?;
         let path = dir.path().join("Alpine Journal.pdf");
@@ -269,6 +300,7 @@ impl Document {
             password,
             _workspace: None,
             image: None,
+            metadata_cache: Mutex::new(None),
         };
         doc.unchanged()?;
         Ok(doc)

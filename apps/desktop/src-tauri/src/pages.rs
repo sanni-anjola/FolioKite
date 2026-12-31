@@ -146,11 +146,10 @@ pub(super) async fn open_pdf(
             }
             _ => return Err("Unknown source.".into()),
         };
-        let mut docs = Vec::new();
-        for (i, file) in paths.iter().enumerate() {
-            let _ = progress.send(format!("Opening file {} of {}", i + 1, paths.len()));
+        if paths.len() == 1 {
+            let file = &paths[0];
+            let _ = progress.send("Opening file 1 of 1".into());
             let single = append.is_none()
-                && paths.len() == 1
                 && source != "merge"
                 && file
                     .extension()
@@ -191,8 +190,23 @@ pub(super) async fn open_pdf(
                     )
                 }
             })?;
-            docs.push(doc);
+            return Ok(Selection::Ready(vec![doc]));
         }
+        let layout = layout.unwrap_or_default();
+        let total = paths.len();
+        let docs = parallel_try(&paths, &cancel, |file, done| {
+            let _ = progress.send(format!("Opening file {} of {total}", done + 1));
+            Document::import(binary.clone(), file.clone(), layout, &cancel).map_err(|e| {
+                if e == "Cancelled" {
+                    e
+                } else {
+                    format!(
+                        "{} · {e}",
+                        file.file_name().unwrap_or_default().to_string_lossy()
+                    )
+                }
+            })
+        })?;
         Ok(Selection::Ready(docs))
     })
     .await;
@@ -335,14 +349,13 @@ pub(super) async fn layout_images(
     let files = session.inputs(id)?;
     let cancel = session.begin()?;
     let result = tauri::async_runtime::spawn_blocking(move || -> Result<Inputs> {
-        let mut replacements = Inputs::new();
         let photos: Vec<_> = files.into_iter().filter(|(_, d)| d.is_image()).collect();
         let total = photos.len();
-        for (i, (key, doc)) in photos.into_iter().enumerate() {
-            let _ = progress.send(format!("Fitting image {} of {total}", i + 1));
-            replacements.insert(key, Arc::new(doc.relayout(layout, &cancel)?));
-        }
-        Ok(replacements)
+        let fitted = parallel_try(&photos, &cancel, |(key, doc), done| {
+            let _ = progress.send(format!("Fitting image {} of {total}", done + 1));
+            Ok((*key, Arc::new(doc.relayout(layout, &cancel)?)))
+        })?;
+        Ok(fitted.into_iter().collect())
     })
     .await;
     let mut job = session.job.lock().unwrap();
@@ -524,6 +537,65 @@ pub(super) async fn image_page(
         .await
         .map_err(|_| "Failed to load page.")??;
     Ok(Response::new(bytes))
+}
+
+/// Run independent file jobs across a bounded pool while keeping input order.
+fn parallel_try<T: Sync, U: Send>(
+    items: &[T],
+    cancel: &AtomicBool,
+    work: impl Fn(&T, usize) -> Result<U> + Sync,
+) -> Result<Vec<U>> {
+    use std::sync::atomic::AtomicUsize;
+    if items.is_empty() {
+        return Ok(vec![]);
+    }
+    if items.len() == 1 {
+        return Ok(vec![work(&items[0], 0)?]);
+    }
+    let workers = std::thread::available_parallelism()
+        .map_or(2, usize::from)
+        .min(6)
+        .min(items.len());
+    let next = AtomicUsize::new(0);
+    let done = AtomicUsize::new(0);
+    let failed = AtomicBool::new(false);
+    let slots: Vec<Mutex<Option<Result<U>>>> = (0..items.len()).map(|_| Mutex::new(None)).collect();
+    std::thread::scope(|scope| {
+        for _ in 0..workers {
+            scope.spawn(|| {
+                loop {
+                    if cancel.load(Ordering::Relaxed) || failed.load(Ordering::Relaxed) {
+                        break;
+                    }
+                    let idx = next.fetch_add(1, Ordering::Relaxed);
+                    if idx >= items.len() {
+                        break;
+                    }
+                    let res = work(&items[idx], done.fetch_add(1, Ordering::Relaxed));
+                    if res.is_err() {
+                        failed.store(true, Ordering::Relaxed);
+                    }
+                    *slots[idx].lock().unwrap() = Some(res);
+                }
+            });
+        }
+    });
+    if cancel.load(Ordering::Relaxed) {
+        return Err("Cancelled".into());
+    }
+    let mut out = Vec::with_capacity(items.len());
+    let mut missing = false;
+    for slot in slots {
+        match slot.into_inner().unwrap() {
+            Some(Ok(v)) => out.push(v),
+            Some(Err(e)) => return Err(e),
+            None => missing = true,
+        }
+    }
+    if missing {
+        return Err("Cancelled".into());
+    }
+    Ok(out)
 }
 
 /// A file size the way the rest of the app shows it.

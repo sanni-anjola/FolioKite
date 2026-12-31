@@ -50,7 +50,7 @@ pub struct Job {
     engine: Engine,
     plan: Rotation,
     scratch: tempfile::TempDir,
-    meta: Value,
+    meta: Arc<Value>,
     patch: Value,
     font: String,
     next: u64,
