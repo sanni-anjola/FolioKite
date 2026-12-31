@@ -260,11 +260,58 @@ pub fn split(
     Ok(batch.status())
 }
 
+fn images_within_limit(meta: &serde_json::Value) -> bool {
+    let Some(objects) = meta["qpdf"][1].as_object() else {
+        return false;
+    };
+    for obj in objects.values() {
+        let dict = &obj["stream"]["dict"];
+        if dict["/Subtype"] == "/Image" {
+            let get = |key: &str| {
+                let v = &dict[key];
+                match v.as_str() {
+                    Some(r) => meta["qpdf"][1][format!("obj:{r}")]["value"].as_u64(),
+                    None => v.as_u64(),
+                }
+            };
+            let Some(w) = get("/Width") else {
+                return false;
+            };
+            let Some(h) = get("/Height") else {
+                return false;
+            };
+            if w.saturating_mul(h) > 40_000_000 {
+                return false;
+            }
+        }
+    }
+    true
+}
+
 impl Document {
     // PDF.js can silently skip over-limit images. Refuse the page instead.
     pub fn for_render(&self, n: u32, cancel: &AtomicBool) -> Result<Vec<u8>> {
         self.editable()?;
         let fragment = self.preview(n, cancel)?;
+        let safe = match self.render_images_safe.get().copied() {
+            Some(v) => Some(v),
+            None => {
+                let cached = self
+                    .metadata_cache
+                    .lock()
+                    .unwrap_or_else(|e| e.into_inner())
+                    .clone();
+                let meta = match cached {
+                    Some(m) => Some(m),
+                    None if self.pages > 1 && self.bytes <= 32 << 20 => self.metadata(cancel).ok(),
+                    None => None,
+                };
+                meta.map(|m| *self.render_images_safe.get_or_init(|| images_within_limit(&m)))
+            }
+        };
+        if safe == Some(true) {
+            return Ok(fragment);
+        }
         let mut file = workspace::file().map_err(|_| WRITE_ERROR)?;
         file.write_all(&fragment).map_err(|_| WRITE_ERROR)?;
         let msg = "This page is too complex to export safely.";
@@ -278,24 +325,8 @@ impl Document {
             msg,
         )?;
         let meta: serde_json::Value = serde_json::from_slice(&json).map_err(|_| msg)?;
-        for obj in meta["qpdf"][1].as_object().ok_or(msg)?.values() {
-            let dict = &obj["stream"]["dict"];
-            if dict["/Subtype"] == "/Image" {
-                let get = |key: &str| {
-                    let v = &dict[key];
-                    match v.as_str() {
-                        Some(r) => meta["qpdf"][1][format!("obj:{r}")]["value"].as_u64(),
-                        None => v.as_u64(),
-                    }
-                };
-                if get("/Width")
-                    .ok_or(msg)?
-                    .saturating_mul(get("/Height").ok_or(msg)?)
-                    > 40_000_000
-                {
-                    return Err(msg.into());
-                }
-            }
+        if !images_within_limit(&meta) {
+            return Err(msg.into());
         }
         Ok(fragment)
     }

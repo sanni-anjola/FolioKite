@@ -180,6 +180,7 @@ pub struct Document {
     image: Option<(PathBuf, u64, SystemTime)>,
     metadata_cache: Mutex<Option<Arc<serde_json::Value>>>,
     file_handle: OnceLock<File>,
+    render_images_safe: OnceLock<bool>,
 }
 
 impl Document {
@@ -209,6 +210,7 @@ impl Document {
             image: None,
             metadata_cache: Mutex::new(None),
             file_handle: OnceLock::new(),
+            render_images_safe: OnceLock::new(),
         })
     }
     pub fn sample(engine: PathBuf, data: &[u8], cancel: &AtomicBool) -> Result<Self> {
@@ -294,6 +296,7 @@ impl Document {
             image: None,
             metadata_cache: Mutex::new(None),
             file_handle: OnceLock::new(),
+            render_images_safe: OnceLock::new(),
         };
         doc.unchanged()?;
         Ok(doc)

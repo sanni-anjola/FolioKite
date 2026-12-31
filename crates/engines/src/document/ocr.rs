@@ -316,7 +316,7 @@ impl Job {
         // Remove the disposable raster and layer assembly files before review.
         for item in fs::read_dir(root).map_err(|_| WRITE_ERROR)? {
             let file = item.map_err(|_| WRITE_ERROR)?.path();
-            if file == root.join("page.pgm")
+            if file.extension() == Some(OsStr::new("pgm"))
                 || file == root.join("layer.json")
                 || file.extension() == Some(OsStr::new("txt"))
             {
