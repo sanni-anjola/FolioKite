@@ -23,6 +23,9 @@ command = [
     "--exclude-module", "pydoc", "--exclude-module", "IPython",
     "--exclude-module", "pytest", "--collect-data", "pyhanko",
 ]
+# pyHanko only reads XML metadata, with lxml.etree.
+for part in ("builder", "html", "isoschematron", "objectify", "sax"):
+    command += ["--exclude-module", f"lxml.{part}"]
 if sys.platform != "linux":
     command += ["--exclude-module", "pkcs11", "--exclude-module", "pyhanko.sign.pkcs11"]
 subprocess.run(command+[str(HERE/"worker.py")], check=True)
@@ -35,6 +38,13 @@ for path, target in links:
         shutil.copy2(target, path)
     elif path.name not in ("Current", "Resources"):
         raise ValueError(f"Unexpected link {path.name}")
+# Without its links, a Mac framework holds two more copies of the Python library.
+# The program loads the one beside it.
+framework = stage/"_internal/Python.framework"
+if framework.exists():
+    if not (stage/"_internal/Python").is_file():
+        raise ValueError("The Python library is missing")
+    shutil.rmtree(framework)
 result = subprocess.check_output([stage/binary, "verify", ROOT/"apps/desktop/public/alpine.pdf"],
                                  stdin=subprocess.DEVNULL)
 if json.loads(result).get("signatures") != []:
