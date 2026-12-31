@@ -69,10 +69,10 @@ impl Document {
         &self,
         path: PathBuf,
         folder: tempfile::TempDir,
-        cancel: &AtomicBool,
+        _cancel: &AtomicBool,
     ) -> Result<Self> {
-        let mut pdf = Self::open(self.engine.clone(), path, cancel)?;
-        pdf.name.clone_from(&self.name);
+        let mut pdf =
+            Self::from_verified(self.engine.clone(), path, self.pages, self.name.clone())?;
         pdf.redacted = self.redacted;
         pdf._workspace = Some(folder);
         Ok(pdf)

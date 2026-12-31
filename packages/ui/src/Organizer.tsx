@@ -15,7 +15,15 @@ import {
   X,
   FileOutput,
 } from 'lucide-react'
-import type { Client, DocumentInfo, Layout, PageRef, Rotation, Report } from '@foliokite/client'
+import {
+  Reader,
+  type Client,
+  type DocumentInfo,
+  type Layout,
+  type PageRef,
+  type Rotation,
+  type Report,
+} from '@foliokite/client'
 import { reveal } from './reveal'
 import { Sheet, useBox } from './Editor'
 import { Kite } from './Landscape'
@@ -68,11 +76,13 @@ function Preview({
   doc,
   refPage,
   client,
+  reader,
   close,
 }: {
   doc: DocumentInfo
   refPage: PageRef
   client: Client
+  reader?: Reader
   close: () => void
 }) {
   const dialog = useRef<HTMLDialogElement>(null)
@@ -93,6 +103,7 @@ function Preview({
           <Sheet
             client={client}
             doc={doc}
+            reader={reader}
             n={refPage.page}
             turns={refPage.turns}
             width={box.width}
@@ -126,6 +137,23 @@ export function Organizer({
     ...(doc.extra ?? []),
   ])
   const fileMap = useMemo(() => new Map(files.map((f) => [f.id, f])), [files])
+  const readers = useRef(new Map<number, Reader>())
+  const readerFor = (file: DocumentInfo) => {
+    if (!file.reader) return undefined
+    let r = readers.current.get(file.id)
+    if (!r) {
+      r = new Reader(client, file)
+      readers.current.set(file.id, r)
+    }
+    return r
+  }
+  useEffect(() => {
+    const map = readers.current
+    return () => {
+      for (const r of map.values()) r.close()
+      map.clear()
+    }
+  }, [client])
   const [start] = useState(() => sequence(files, initial.plan))
   const [pages, setPages] = useState(start)
   const [saved, setSaved] = useState<PageRef[] | undefined>(initial.dirty ? undefined : start)
@@ -623,6 +651,7 @@ export function Organizer({
                           key={[p.id, p.page, layout.paper, layout.margin].join(':')}
                           client={client}
                           doc={source}
+                          reader={readerFor(source)}
                           n={p.page}
                           turns={p.turns}
                           width={122}
@@ -876,6 +905,7 @@ export function Organizer({
             doc={fileMap.get(pages[preview].id)!}
             refPage={pages[preview]}
             client={client}
+            reader={readerFor(fileMap.get(pages[preview].id)!)}
             close={() => setPreview(undefined)}
           />
         )}

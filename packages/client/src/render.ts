@@ -133,6 +133,7 @@ export class Reader {
   close() {
     this.stopped = true
     this.lifetime.abort()
+    evictThumbnails(this.doc.id)
     void this.loading?.destroy().catch(() => {})
   }
   /** Let go of the loaded PDF while nobody looks at it. The next use loads it
@@ -147,29 +148,27 @@ export class Reader {
     if (!this.loading) {
       const { client, doc } = this
       const transport = new lib.PDFDataRangeTransport(doc.bytes, null)
-      let chain = Promise.resolve()
       transport.requestDataRange = (start, end) => {
-        chain = chain
-          .then(async () => {
+        void (async () => {
+          if (this.stopped || this.failed || this.loading !== task) return
+          if (start < 0 || end > doc.bytes || end <= start) throw Error()
+          const data = new Uint8Array(end - start)
+          for (let pos = start; pos < end;) {
             if (this.stopped || this.failed || this.loading !== task) return
-            if (start < 0 || end > doc.bytes || end <= start) throw Error()
-            const data = new Uint8Array(end - start)
-            for (let pos = start; pos < end;) {
-              if (this.stopped || this.loading !== task) return
-              const length = Math.min(end - pos, 1024 * 1024)
-              const chunk = await client.range!(doc.id, pos, length)
-              if (chunk.byteLength !== length) throw Error()
-              data.set(new Uint8Array(chunk), pos - start)
-              pos += length
-            }
-            if (!this.stopped && this.loading === task) transport.onDataRange(start, data)
-          })
-          .catch(() => {
-            if (this.loading !== task) return
-            this.failed = 'The file changed or is unavailable. Reopen it to continue.'
-            this.lifetime.abort(Error(this.failed))
-            void this.loading?.destroy().catch(() => {})
-          })
+            const length = Math.min(end - pos, 1024 * 1024)
+            const chunk = await client.range!(doc.id, pos, length)
+            if (chunk.byteLength !== length) throw Error()
+            data.set(new Uint8Array(chunk), pos - start)
+            pos += length
+          }
+          if (!this.stopped && !this.failed && this.loading === task)
+            transport.onDataRange(start, data)
+        })().catch(() => {
+          if (this.loading !== task || this.failed) return
+          this.failed = 'The file changed or is unavailable. Reopen it to continue.'
+          this.lifetime.abort(Error(this.failed))
+          void this.loading?.destroy().catch(() => {})
+        })
       }
       const task = lib.getDocument({
         ...resources(),
@@ -617,6 +616,35 @@ export function sharpen(
 }
 
 const visible = new Map<HTMLCanvasElement, { id: number; n: number; size: PageBox }>()
+const THUMB_LIMIT = 160
+const thumbnails = new Map<string, { canvas: HTMLCanvasElement; size: PageBox }>()
+function evictThumbnails(id: number) {
+  const prefix = id + ':'
+  for (const [key, entry] of thumbnails) {
+    if (key.startsWith(prefix)) {
+      entry.canvas.width = entry.canvas.height = 0
+      thumbnails.delete(key)
+    }
+  }
+}
+function storeThumbnail(key: string, sample: HTMLCanvasElement, size: PageBox) {
+  const copy = document.createElement('canvas')
+  copy.width = sample.width
+  copy.height = sample.height
+  copy.getContext('2d')!.drawImage(sample, 0, 0)
+  const existing = thumbnails.get(key)
+  if (existing) {
+    existing.canvas.width = existing.canvas.height = 0
+    thumbnails.delete(key)
+  }
+  thumbnails.set(key, { canvas: copy, size })
+  while (thumbnails.size > THUMB_LIMIT) {
+    const oldest = thumbnails.keys().next().value!
+    const dropped = thumbnails.get(oldest)!
+    dropped.canvas.width = dropped.canvas.height = 0
+    thumbnails.delete(oldest)
+  }
+}
 export function paint(
   client: Client,
   id: number,
@@ -632,6 +660,22 @@ export function paint(
 ) {
   const control = new AbortController()
   const signal = control.signal
+  const thumbKey = thumbnail && reader ? `${id}:${n}` : undefined
+  if (thumbKey) {
+    const saved = thumbnails.get(thumbKey)
+    if (saved) {
+      thumbnails.delete(thumbKey)
+      thumbnails.set(thumbKey, saved)
+      canvas.width = saved.canvas.width
+      canvas.height = saved.canvas.height
+      canvas.getContext('2d')!.drawImage(saved.canvas, 0, 0)
+      done(saved.size)
+      return () => {
+        control.abort()
+        canvas.height = canvas.width = 0
+      }
+    }
+  }
   const source = reader ?? new Reader(client, { id, bytes: 0 })
   const paintPage = async () => {
     if (thumbnail) {
@@ -642,6 +686,7 @@ export function paint(
         canvas.width = Math.ceil(sample.width * scale)
         canvas.height = Math.ceil(sample.height * scale)
         canvas.getContext('2d')!.drawImage(sample, 0, 0, canvas.width, canvas.height)
+        if (thumbKey) storeThumbnail(thumbKey, canvas, size)
         done(size)
         return
       }
@@ -652,6 +697,7 @@ export function paint(
       const scale = thumbnail ? 210 / Math.max(width, height) : detail({ width, height })
       const found = await draw(page, scale, canvas, signal)
       if (!thumbnail) visible.set(canvas, { id, n, size: { width, height } })
+      else if (thumbKey && !signal.aborted) storeThumbnail(thumbKey, canvas, { width, height })
       if (layers) {
         layers.dimensions?.({
           width,

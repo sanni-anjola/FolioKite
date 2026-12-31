@@ -1,11 +1,11 @@
 //! qpdf JSON carries dictionaries and references only. Image data goes through
 //! one bounded pipe at a time, then disk-backed stream replacements.
 use super::*;
+use fast_image_resize::{self as fir, PixelType};
 use foliokite_core::{Profile, estimate_scan};
 use image::{
     DynamicImage, GrayImage, ImageDecoder, RgbImage,
     codecs::jpeg::{JpegDecoder, JpegEncoder},
-    imageops::FilterType,
 };
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -14,6 +14,10 @@ use std::{collections::HashSet, io::Cursor, sync::Arc};
 pub(super) mod crop;
 pub(super) mod resize;
 const COMPLEX: &str = "This PDF is too complex for this tool. You can still view and rotate it.";
+/// JSON that is cheap to keep in memory while a document is open. A thousand
+/// pages of text take less than a quarter of this. Parsed, it takes several
+/// times as much, so larger ones are read again when a tool needs them.
+pub(super) const SMALL: u64 = 4 << 20;
 const SPACE: &str = "There isn’t enough temporary disk space. Free some space and try again.";
 const NO_GAIN: &str = "This setting couldn’t make the PDF smaller. Your original is unchanged.";
 const OPTIMIZE: [&str; 3] = [
@@ -272,13 +276,6 @@ impl Picture {
             Profile::Balanced => (2000, 84),
             Profile::Compact => (1320, 72),
         };
-        let scaled;
-        let img = if self.width.max(self.height) > edge {
-            scaled = src.resize(edge, edge, FilterType::Triangle);
-            &scaled
-        } else {
-            src
-        };
         // DynamicImage implements GenericImageView with RGBA pixels even
         // for grayscale buffers. Preserve the PDF's exact channel count.
         let expected = if self.gray {
@@ -286,19 +283,38 @@ impl Picture {
         } else {
             image::ColorType::Rgb8
         };
-        if img.color() != expected {
+        if src.color() != expected {
             return None;
         }
+        let (w, h) = (src.width(), src.height());
+        let resized;
+        let (pixels, out_w, out_h) = if w.max(h) > edge {
+            let ratio = f64::from(edge) / f64::from(w.max(h));
+            let nw = ((f64::from(w) * ratio).round() as u32).max(1);
+            let nh = ((f64::from(h) * ratio).round() as u32).max(1);
+            let pixel_type = if self.gray {
+                PixelType::U8
+            } else {
+                PixelType::U8x3
+            };
+            let src_view = fir::images::ImageRef::new(w, h, src.as_bytes(), pixel_type).ok()?;
+            let mut dst = fir::images::Image::new(nw, nh, pixel_type);
+            let options = fir::ResizeOptions::new()
+                .resize_alg(fir::ResizeAlg::Convolution(fir::FilterType::Bilinear));
+            fir::Resizer::new()
+                .resize(&src_view, &mut dst, &options)
+                .ok()?;
+            resized = dst.into_vec();
+            (resized.as_slice(), nw, nh)
+        } else {
+            (src.as_bytes(), w, h)
+        };
         let mut bytes = Vec::new();
         JpegEncoder::new_with_quality(&mut bytes, quality)
-            .encode(img.as_bytes(), img.width(), img.height(), expected.into())
+            .encode(pixels, out_w, out_h, expected.into())
             .ok()?;
         // Never trade quality for a negligible saving on an individual image.
-        ((bytes.len() as u64) * 100 < self.length * 95).then_some((
-            bytes,
-            img.width(),
-            img.height(),
-        ))
+        ((bytes.len() as u64) * 100 < self.length * 95).then_some((bytes, out_w, out_h))
     }
 }
 
@@ -330,22 +346,218 @@ fn pictures(meta: &Value) -> Result<(usize, Vec<Picture>)> {
     Ok((total, items))
 }
 
+struct EncodedImage {
+    idx: usize,
+    file: PathBuf,
+    width: u32,
+    height: u32,
+    saved: u64,
+}
+
+fn sample_picture(doc: &Document, pic: &Picture, cancel: &AtomicBool) -> Option<(u64, [u64; 3])> {
+    if cancel.load(Ordering::Relaxed) {
+        return None;
+    }
+    let img = pic.decode(doc, cancel)?;
+    let mut lens = [0u64; 3];
+    for (j, profile) in PROFILES.iter().enumerate() {
+        if cancel.load(Ordering::Relaxed) {
+            return None;
+        }
+        lens[j] = pic
+            .encode(&img, *profile)
+            .map_or(pic.length, |(b, _, _)| b.len() as u64);
+    }
+    Some((pic.length, lens))
+}
+
+fn encode_one(
+    doc: &Document,
+    pic: &Picture,
+    idx: usize,
+    profiles: &[Profile],
+    dir: &Path,
+    cancel: &AtomicBool,
+) -> Result<Vec<(usize, EncodedImage)>> {
+    check(cancel)?;
+    let Some(img) = pic.decode(doc, cancel) else {
+        check(cancel)?;
+        return Ok(vec![]);
+    };
+    let mut entries = Vec::with_capacity(profiles.len());
+    for (p_idx, &profile) in profiles.iter().enumerate() {
+        check(cancel)?;
+        if let Some((bytes, width, height)) = pic.encode(&img, profile) {
+            let saved = pic.length.saturating_sub(bytes.len() as u64);
+            let file = dir.join(format!("{p_idx}-{idx}.jpg"));
+            fs::write(&file, bytes).map_err(|_| SPACE)?;
+            entries.push((
+                p_idx,
+                EncodedImage {
+                    idx,
+                    file,
+                    width,
+                    height,
+                    saved,
+                },
+            ));
+        }
+    }
+    Ok(entries)
+}
+
+fn encode_images(
+    doc: &Document,
+    pics: &[Picture],
+    profiles: &[Profile],
+    dir: &Path,
+    label: &str,
+    cancel: &AtomicBool,
+    stage: &impl Fn(&str),
+) -> Result<Vec<Vec<EncodedImage>>> {
+    use std::sync::{atomic::AtomicUsize, mpsc};
+    let mut out: Vec<Vec<EncodedImage>> = (0..profiles.len()).map(|_| Vec::new()).collect();
+    if pics.is_empty() {
+        return Ok(out);
+    }
+    if pics.len() == 1 {
+        check(cancel)?;
+        stage(&format!("{label} · Image 1 of 1"));
+        check(cancel)?;
+        for (p_idx, entry) in encode_one(doc, &pics[0], 0, profiles, dir, cancel)? {
+            out[p_idx].push(entry);
+        }
+        return Ok(out);
+    }
+    check(cancel)?;
+    stage(&format!("{label} · Image 1 of {}", pics.len()));
+    check(cancel)?;
+    let workers = (thread::available_parallelism().map_or(2, usize::from) / 2)
+        .clamp(1, 4)
+        .min(pics.len());
+    let next = AtomicUsize::new(0);
+    let failed = AtomicBool::new(false);
+    let (tx, rx) = mpsc::channel();
+    let mut error: Option<String> = None;
+    thread::scope(|scope| {
+        for _ in 0..workers {
+            let tx = tx.clone();
+            let next = &next;
+            let failed = &failed;
+            scope.spawn(move || {
+                loop {
+                    if cancel.load(Ordering::Relaxed) || failed.load(Ordering::Relaxed) {
+                        break;
+                    }
+                    let idx = next.fetch_add(1, Ordering::Relaxed);
+                    if idx >= pics.len() {
+                        break;
+                    }
+                    let res = encode_one(doc, &pics[idx], idx, profiles, dir, cancel);
+                    if res.is_err() {
+                        failed.store(true, Ordering::Relaxed);
+                    }
+                    if tx.send(res).is_err() {
+                        break;
+                    }
+                }
+            });
+        }
+        drop(tx);
+        let mut done = 0usize;
+        for msg in rx {
+            match msg {
+                Ok(entries) => {
+                    for (p_idx, entry) in entries {
+                        out[p_idx].push(entry);
+                    }
+                    done += 1;
+                    stage(&format!(
+                        "{label} · Image {} of {}",
+                        done.min(pics.len()),
+                        pics.len()
+                    ));
+                    if cancel.load(Ordering::Relaxed) {
+                        failed.store(true, Ordering::Relaxed);
+                        error = Some("Cancelled".into());
+                        break;
+                    }
+                }
+                Err(e) => {
+                    failed.store(true, Ordering::Relaxed);
+                    error.get_or_insert(e);
+                    break;
+                }
+            }
+        }
+    });
+    if let Some(e) = error {
+        return Err(e);
+    }
+    check(cancel)?;
+    for list in &mut out {
+        list.sort_by_key(|e| e.idx);
+    }
+    Ok(out)
+}
+
+fn build_image_updates(meta: &Value, pics: &[Picture], encoded: &[EncodedImage]) -> Result<Value> {
+    let mut updates = json!({});
+    for item in encoded {
+        let pic = &pics[item.idx];
+        let mut dict = meta["qpdf"][1][&pic.key]["stream"]["dict"].clone();
+        dict.as_object_mut().unwrap().remove("/Length");
+        dict["/Filter"] = json!("/DCTDecode");
+        dict["/Width"] = json!(item.width);
+        dict["/Height"] = json!(item.height);
+        updates[&pic.key] = json!({
+            "stream": {
+                "dict": dict,
+                "datafile": item.file.to_str().ok_or(WRITE_ERROR)?
+            }
+        });
+    }
+    Ok(updates)
+}
+
 impl Document {
-    pub(super) fn metadata(&self, cancel: &AtomicBool) -> Result<Value> {
+    pub(super) fn metadata(&self, cancel: &AtomicBool) -> Result<Arc<Value>> {
+        self.metadata_within(192 << 20, cancel)
+    }
+
+    /// The same, but gives up when the structure takes more than `limit` bytes
+    /// of JSON. qpdf stops as soon as its output is no longer read.
+    pub(super) fn metadata_within(&self, limit: u64, cancel: &AtomicBool) -> Result<Arc<Value>> {
         self.unchanged()?;
+        check(cancel)?;
+        if let Some(cached) = self
+            .metadata_cache
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .as_ref()
+        {
+            return Ok(Arc::clone(cached));
+        }
         let buf = run(
             self.qpdf()
                 .args(["--json", "--json-key=qpdf", "--json-key=pages"])
                 .arg(&self.path),
-            192 << 20,
+            limit,
             cancel,
             120,
             COMPLEX,
         )?;
-        let meta = parse(&buf)?;
+        let small = buf.len() as u64 <= SMALL;
+        let meta = Arc::new(parse(&buf)?);
         drop(buf);
         if meta["pages"].as_array().ok_or(INVALID)?.len() != self.pages as usize {
             return Err(INVALID.into());
+        }
+        if small {
+            *self
+                .metadata_cache
+                .lock()
+                .unwrap_or_else(|e| e.into_inner()) = Some(Arc::clone(&meta));
         }
         Ok(meta)
     }
@@ -402,26 +614,41 @@ impl Document {
                 .iter()
                 .all(|p| p["images"].as_array().is_some_and(|a| a.len() == 1));
         pics.sort_by_key(|p| p.length);
+        let n = pics.len().min(3);
+        let sample_indices: Vec<_> = (0..n)
+            .map(|i| i * (pics.len() - 1) / (n - 1).max(1))
+            .collect();
+        let sampled_results: Vec<Option<(u64, [u64; 3])>> = if n <= 1 {
+            sample_indices
+                .iter()
+                .map(|&idx| sample_picture(self, &pics[idx], cancel))
+                .collect()
+        } else {
+            thread::scope(|scope| {
+                let jobs: Vec<_> = sample_indices
+                    .iter()
+                    .map(|&idx| {
+                        let p = &pics[idx];
+                        scope.spawn(move || sample_picture(self, p, cancel))
+                    })
+                    .collect();
+                jobs.into_iter().map(|j| j.join().ok().flatten()).collect()
+            })
+        };
+        check(cancel)?;
         let mut sums = [0u64; 3];
         let mut low = [1f64; 3];
         let mut high = [0f64; 3];
         let mut sampled = 0;
-        let n = pics.len().min(3);
-        for i in 0..n {
-            check(cancel)?;
-            let p = &pics[i * (pics.len() - 1) / (n - 1).max(1)];
-            let Some(img) = p.decode(self, cancel) else {
+        for entry in sampled_results {
+            let Some((orig, lens)) = entry else {
                 check(cancel)?;
                 return Ok(result);
             };
-            sampled += p.length;
-            for (j, profile) in PROFILES.iter().enumerate() {
-                check(cancel)?;
-                let len = p
-                    .encode(&img, *profile)
-                    .map_or(p.length, |(b, _, _)| b.len() as u64);
-                sums[j] += len;
-                let ratio = len as f64 / p.length as f64;
+            sampled += orig;
+            for j in 0..3 {
+                sums[j] += lens[j];
+                let ratio = lens[j] as f64 / orig as f64;
                 low[j] = low[j].min(ratio);
                 high[j] = high[j].max(ratio);
             }
@@ -480,21 +707,116 @@ impl Document {
         stage("Reading PDF structure");
         let meta = self.metadata(cancel)?;
         let (_, pics) = pictures(&meta)?;
-        let profiles = match task {
-            Task::Compress { profile } => vec![profile],
-            Task::Target { .. } if !pics.is_empty() => vec![
-                Profile::Lossless,
-                Profile::Detail,
-                Profile::Balanced,
-                Profile::Compact,
-            ],
-            _ => vec![Profile::Lossless],
-        };
         // These change how pages look, so a larger file is fine.
         let layout = matches!(task, Task::Resize { .. } | Task::Crop(_) | Task::Number(_));
         let mut best = None;
         let mut smallest = self.bytes;
-        for (i, mut profile) in profiles.into_iter().enumerate() {
+        let mut run_pass =
+            |pass: usize, profile: Profile, updates: &Value, dir: &Path| -> Result<Option<u64>> {
+                stage(if layout {
+                    "Writing the new pages"
+                } else {
+                    match profile {
+                        Profile::Lossless => "Optimizing PDF structure",
+                        _ => "Writing compressed PDF",
+                    }
+                });
+                let path = root.join(format!("{pass}.pdf"));
+                let mut cmd = self.qpdf();
+                let _args = self.rotations(&mut cmd, rotation)?;
+                if !updates.as_object().unwrap().is_empty() {
+                    let patch = dir.join(format!("patch-{pass}.json"));
+                    let out = File::create(&patch).map_err(|_| SPACE)?;
+                    serde_json::to_writer(out, &json!({"qpdf":[meta["qpdf"][0],updates]}))
+                        .map_err(|_| SPACE)?;
+                    let mut arg = OsStr::new("--update-from-json=").to_os_string();
+                    arg.push(patch);
+                    cmd.arg(arg);
+                }
+                space(root, self.bytes)?;
+                cmd.args(OPTIMIZE);
+                run(
+                    cmd.arg(&self.path).arg(&path),
+                    1024,
+                    cancel,
+                    3600,
+                    WRITE_ERROR,
+                )?;
+                let size = fs::metadata(&path).map_err(|_| WRITE_ERROR)?.len();
+                if !layout && size >= smallest {
+                    fs::remove_file(path).map_err(|_| WRITE_ERROR)?;
+                    return Ok(None);
+                }
+                stage("Checking every page");
+                self.validate(&path, cancel)?;
+                if let Some((old, _)) = best.replace((path, profile)) {
+                    fs::remove_file(old).map_err(|_| WRITE_ERROR)?;
+                }
+                smallest = size;
+                Ok(Some(size))
+            };
+
+        if matches!(task, Task::Target { .. }) && !pics.is_empty() {
+            let max = limit.unwrap();
+            check(cancel)?;
+            self.unchanged()?;
+            space(root, self.bytes)?;
+            let empty = json!({});
+            let lossless = run_pass(0, Profile::Lossless, &empty, root)?;
+            if !lossless.is_some_and(|s| s <= max) {
+                let base_size = lossless.unwrap_or(self.bytes);
+                check(cancel)?;
+                self.unchanged()?;
+                space(root, self.bytes)?;
+                let dir = tempfile::tempdir_in(root).map_err(|_| SPACE)?;
+                let encoded = encode_images(
+                    self,
+                    &pics,
+                    &PROFILES,
+                    dir.path(),
+                    "Compressing",
+                    cancel,
+                    &stage,
+                )?;
+                let savings: Vec<u64> = encoded
+                    .iter()
+                    .map(|items| items.iter().map(|e| e.saved).sum())
+                    .collect();
+                let slack = (base_size / 10).max(128 << 10);
+                // Start at the least aggressive profile that could reach the
+                // target; if none can, jump straight to the smallest one.
+                let start = (0..PROFILES.len())
+                    .find(|&j| {
+                        !encoded[j].is_empty()
+                            && base_size.saturating_sub(savings[j]) <= max.saturating_add(slack)
+                    })
+                    .or_else(|| {
+                        (0..PROFILES.len())
+                            .filter(|&j| !encoded[j].is_empty())
+                            .max_by_key(|&j| savings[j])
+                    });
+                if let Some(first) = start {
+                    for j in first..PROFILES.len() {
+                        if encoded[j].is_empty() {
+                            continue;
+                        }
+                        check(cancel)?;
+                        self.unchanged()?;
+                        let updates = build_image_updates(&meta, &pics, &encoded[j])?;
+                        if run_pass(j + 1, PROFILES[j], &updates, dir.path())?
+                            .is_some_and(|s| s <= max)
+                        {
+                            break;
+                        }
+                    }
+                }
+                drop(dir);
+            }
+        } else {
+            let mut profile = match task {
+                Task::Compress { profile } => profile,
+                _ => Profile::Lossless,
+            };
             check(cancel)?;
             self.unchanged()?;
             space(root, self.bytes)?;
@@ -517,81 +839,18 @@ impl Document {
                 stage("Adding page numbers");
                 updates = numbers.draw(self, &meta, rotation, cancel)?;
             } else if profile != Profile::Lossless {
-                for (idx, pic) in pics.iter().enumerate() {
-                    check(cancel)?;
-                    stage(&format!(
-                        "{profile:?} · Image {} of {}",
-                        idx + 1,
-                        pics.len()
-                    ));
-                    let Some(img) = pic.decode(self, cancel) else {
-                        continue;
-                    };
-                    check(cancel)?;
-                    if let Some((bytes, w, h)) = pic.encode(&img, profile) {
-                        let file = dir.path().join(format!("{idx}.jpg"));
-                        fs::write(&file, bytes).map_err(|_| SPACE)?;
-                        let mut dict = meta["qpdf"][1][&pic.key]["stream"]["dict"].clone();
-                        dict.as_object_mut().unwrap().remove("/Length");
-                        dict["/Filter"] = json!("/DCTDecode");
-                        dict["/Width"] = json!(w);
-                        dict["/Height"] = json!(h);
-                        updates[&pic.key] = json!({"stream":{"dict":dict,"datafile":file.to_str().ok_or(WRITE_ERROR)?}});
-                    }
-                }
+                let label = format!("{profile:?}");
+                let mut encoded =
+                    encode_images(self, &pics, &[profile], dir.path(), &label, cancel, &stage)?;
+                updates = build_image_updates(&meta, &pics, &encoded.remove(0))?;
                 if updates.as_object().unwrap().is_empty() {
                     check(cancel)?;
-                    if i > 0 {
-                        continue;
-                    }
                     // This pass can only apply structural optimizations.
                     profile = Profile::Lossless;
                 }
             }
-            stage(if layout {
-                "Writing the new pages"
-            } else {
-                match profile {
-                    Profile::Lossless => "Optimizing PDF structure",
-                    _ => "Writing compressed PDF",
-                }
-            });
-            let path = root.join(format!("{i}.pdf"));
-            let mut cmd = self.qpdf();
-            let _args = self.rotations(&mut cmd, rotation)?;
-            if !updates.as_object().unwrap().is_empty() {
-                let patch = dir.path().join("patch.json");
-                let out = File::create(&patch).map_err(|_| SPACE)?;
-                serde_json::to_writer(out, &json!({"qpdf":[meta["qpdf"][0],updates]}))
-                    .map_err(|_| SPACE)?;
-                let mut arg = OsStr::new("--update-from-json=").to_os_string();
-                arg.push(patch);
-                cmd.arg(arg);
-            }
-            space(root, self.bytes)?;
-            cmd.args(OPTIMIZE);
-            run(
-                cmd.arg(&self.path).arg(&path),
-                1024,
-                cancel,
-                3600,
-                WRITE_ERROR,
-            )?;
+            let _ = run_pass(0, profile, &updates, dir.path())?;
             drop(dir);
-            let size = fs::metadata(&path).map_err(|_| WRITE_ERROR)?.len();
-            if !layout && size >= smallest {
-                fs::remove_file(path).map_err(|_| WRITE_ERROR)?;
-                continue;
-            }
-            stage("Checking every page");
-            self.validate(&path, cancel)?;
-            if let Some((old, _)) = best.replace((path, profile)) {
-                fs::remove_file(old).map_err(|_| WRITE_ERROR)?;
-            }
-            smallest = size;
-            if limit.is_none_or(|max| size <= max) {
-                break;
-            }
         }
         let (path, profile) = best.ok_or(if limit.is_some() {
             "The limit is out of reach. None of the settings reduced the original size."
@@ -600,7 +859,7 @@ impl Document {
         })?;
         let pdf = self.version(path, workspace, cancel)?;
         if let Task::Resize { width, height } = task {
-            resize::verify(&pdf.metadata(cancel)?, width, height)?;
+            resize::verify(&*pdf.metadata(cancel)?, width, height)?;
         }
         self.unchanged()?;
         check(cancel)?;
@@ -617,9 +876,23 @@ impl Prepared {
         self.pdf.unchanged()?;
         source.export(dest, cancel, |path| {
             check_destination_space(path, self.pdf.bytes)?;
+            check(cancel)?;
+            if self.pdf.bytes <= 64 << 20 {
+                let copied = fs::copy(&self.pdf.path, path).map_err(|_| WRITE_ERROR)?;
+                self.pdf.unchanged()?;
+                if copied != self.pdf.bytes {
+                    return Err(WRITE_ERROR.into());
+                }
+                // macOS also copies the time at which the result was prepared.
+                return File::options()
+                    .write(true)
+                    .open(path)
+                    .and_then(|file| file.set_modified(SystemTime::now()))
+                    .map_err(|_| WRITE_ERROR.into());
+            }
             let mut input = File::open(&self.pdf.path).map_err(|_| WRITE_ERROR)?;
             let mut output = File::create(path).map_err(|_| WRITE_ERROR)?;
-            let mut buf = vec![0; 1 << 20];
+            let mut buf = vec![0; 4 << 20];
             loop {
                 check(cancel)?;
                 let n = input.read(&mut buf).map_err(|_| WRITE_ERROR)?;

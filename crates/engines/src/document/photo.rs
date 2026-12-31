@@ -300,12 +300,12 @@ impl Document {
         let dir = workspace::directory().map_err(|_| WRITE_ERROR)?;
         let wrapped = dir.path().join("photo.pdf");
         fs::write(&wrapped, wrap(read(data, cancel)?, layout)?).map_err(|_| WRITE_ERROR)?;
-        let mut d = Self::open(engine, wrapped, cancel)?;
-        d.name = path
+        let name = path
             .file_name()
             .unwrap_or_default()
             .to_string_lossy()
             .into_owned();
+        let mut d = Self::from_verified(engine, wrapped, 1, name)?;
         d.image = Some((path, meta.len(), modified));
         d._workspace = Some(dir);
         d.unchanged()?;

@@ -107,17 +107,18 @@ impl Geometry {
 
 impl Job {
     pub(super) fn overlay(&mut self, n: u32, g: &Geometry, reading: &Reading) -> Result<()> {
-        let page = &self.meta["pages"][n as usize - 1];
+        let meta = &self.recognizer.meta;
+        let page = &meta["pages"][n as usize - 1];
         let key = format!("obj:{}", page["object"].as_str().ok_or(INVALID)?);
-        let mut dict = self.meta["qpdf"][1][&key]["value"].clone();
-        let mut resources = inherited(&self.meta, &dict, "/Resources")?.clone();
+        let mut dict = meta["qpdf"][1][&key]["value"].clone();
+        let mut resources = inherited(meta, &dict, "/Resources")?.clone();
         if resources.is_null() {
             resources = json!({})
         }
         if !resources.is_object() {
             return Err(INVALID.into());
         }
-        let mut fonts = resolve(&self.meta, &resources["/Font"]).clone();
+        let mut fonts = resolve(meta, &resources["/Font"]).clone();
         if fonts.is_null() {
             fonts = json!({})
         }

@@ -142,7 +142,7 @@ const native: Client = {
       rendering = control
       let started = false
       try {
-        await invoke('ocr_begin', { id, plan })
+        await invoke('ocr_begin', { id, plan, pages })
         started = true
         for (const [index, number] of pages.entries()) {
           control.signal.throwIfAborted()

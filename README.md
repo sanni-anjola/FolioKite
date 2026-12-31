@@ -36,9 +36,9 @@ Choose the download for your computer. Older versions are on the [Releases page]
 
 | Your computer | Download |
 | --- | --- |
-| Mac with Apple silicon (M1 or newer), macOS 15.8.2 or newer | [Download for Mac](https://github.com/sanni-anjola/FolioKite/releases/download/v0.1.0-beta.1/FolioKite-0.1.0-beta.1-macos-arm64.dmg) (17 MB) |
-| Windows 10 or 11, 64-bit | [Download for Windows](https://github.com/sanni-anjola/FolioKite/releases/download/v0.1.0-beta.1/FolioKite-0.1.0-beta.1-windows-x64-setup.exe) (25 MB) |
-| Ubuntu 24.04 or a compatible system, 64-bit | [Download for Linux](https://github.com/sanni-anjola/FolioKite/releases/download/v0.1.0-beta.1/FolioKite-0.1.0-beta.1-linux-x64.deb) (7 MB) |
+| Mac with Apple silicon (M1 or newer), macOS 15.8.2 or newer | [Download for Mac](https://github.com/sanni-anjola/FolioKite/releases/download/v0.2.0-beta.1/FolioKite-0.2.0-beta.1-macos-arm64.dmg) (47 MB) |
+| Windows 10 or 11, 64-bit | [Download for Windows](https://github.com/sanni-anjola/FolioKite/releases/download/v0.2.0-beta.1/FolioKite-0.2.0-beta.1-windows-x64-setup.exe) (41 MB) |
+| Ubuntu 24.04 or a compatible system, 64-bit | [Download for Linux](https://github.com/sanni-anjola/FolioKite/releases/download/v0.2.0-beta.1/FolioKite-0.2.0-beta.1-linux-x64.deb) (50 MB) |
 
 Intel Macs aren't supported yet.
 

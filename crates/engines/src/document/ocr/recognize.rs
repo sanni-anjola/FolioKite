@@ -126,7 +126,11 @@ fn parse(tsv: &[u8], w: u32, h: u32, extra: u8) -> Result<Reading> {
     Ok(reading)
 }
 
-impl Job {
+use std::sync::atomic::AtomicU64;
+
+static ATTEMPT_ID: AtomicU64 = AtomicU64::new(1);
+
+impl Recognizer {
     fn attempt(
         &self,
         gray: &GrayImage,
@@ -137,7 +141,8 @@ impl Job {
     ) -> Result<Reading> {
         check(cancel)?;
         let (w, h) = gray.dimensions();
-        let path = self.scratch.path().join("page.pgm");
+        let id = ATTEMPT_ID.fetch_add(1, Ordering::Relaxed);
+        let path = self.scratch_dir.join(format!("page-{id}.pgm"));
         let mut file = File::create(&path).map_err(|_| WRITE_ERROR)?;
         write!(file, "P5\n{w} {h}\n255\n")
             .and_then(|_| file.write_all(gray.as_raw()))
@@ -166,8 +171,9 @@ impl Job {
             cancel,
             180,
             OCR_ERROR,
-        )?;
-        parse(&data, w, h, extra)
+        );
+        let _ = fs::remove_file(&path);
+        parse(&data?, w, h, extra)
     }
     pub(super) fn read(
         &self,
@@ -205,13 +211,12 @@ impl Job {
         let paper = histogram[225..].iter().sum::<usize>();
         let midtones = histogram[110..225].iter().sum::<usize>();
         let mut best = if lo < 90 && paper > len * 85 / 100 && midtones < len / 50 {
-            let binary = GrayImage::from_fn(gray.width(), gray.height(), |x, y| {
-                image::Luma([if gray.get_pixel(x, y)[0] > 170 {
-                    255
-                } else {
-                    0
-                }])
-            });
+            let pixels: Vec<u8> = gray
+                .as_raw()
+                .iter()
+                .map(|&v| if v > 170 { 255 } else { 0 })
+                .collect();
+            let binary = GrayImage::from_raw(gray.width(), gray.height(), pixels).unwrap();
             let reading = self.attempt(&binary, dpi, 0, "3", cancel)?;
             if reading.quality() >= 85. && !reading.vertical() {
                 reading
@@ -229,8 +234,17 @@ impl Job {
         // Tesseract can recognize a sideways column yet give it horizontal
         // text metrics. Rerun upright so the text matrix follows the scan.
         if best.vertical() {
-            let cw = self.attempt(&imageops::rotate90(&gray), dpi, 1, "3", cancel)?;
-            let ccw = self.attempt(&imageops::rotate270(&gray), dpi, 3, "3", cancel)?;
+            let (cw, ccw) = thread::scope(|scope| {
+                let a =
+                    scope.spawn(|| self.attempt(&imageops::rotate90(&gray), dpi, 1, "3", cancel));
+                let b =
+                    scope.spawn(|| self.attempt(&imageops::rotate270(&gray), dpi, 3, "3", cancel));
+                (
+                    a.join().unwrap_or_else(|_| Err(OCR_ERROR.into())),
+                    b.join().unwrap_or_else(|_| Err(OCR_ERROR.into())),
+                )
+            });
+            let (cw, ccw) = (cw?, ccw?);
             let better = if cw.quality() >= ccw.quality() {
                 cw
             } else {

@@ -54,7 +54,8 @@ try {
       'create',
       '-quiet',
       '-format',
-      'UDZO',
+      // Smaller than the zlib format. macOS 10.15 and newer can open it.
+      'ULMO',
       '-volname',
       'FolioKite',
       '-srcfolder',

@@ -251,3 +251,162 @@ fn try_quality_levels_from_original_and_validate_grayscale_stream() {
             .is_err()
     );
 }
+
+#[test]
+fn parallel_multi_image_compress_and_target_profiles() {
+    use base64::{Engine, engine::general_purpose::STANDARD};
+    use image::{RgbImage, codecs::jpeg::JpegEncoder};
+    use serde_json::{Map, Value, json};
+    use std::{fs, process::Command};
+
+    let pages = 8u32;
+    let dir = tempfile::tempdir().unwrap();
+    let mut objects = Map::new();
+    let mut kids = Vec::new();
+    for p in 0..pages {
+        let mut seed = 100u32 + p * 7919;
+        let rgb = RgbImage::from_fn(700, 900, |x, y| {
+            seed = seed.wrapping_mul(1664525).wrapping_add(1013904223);
+            let n = (seed >> 26) as u8;
+            image::Rgb([
+                ((x / 3) as u8).wrapping_add(n),
+                ((y / 4) as u8).wrapping_add(n),
+                ((p * 25) as u8).wrapping_add(n),
+            ])
+        });
+        let mut bytes = Vec::new();
+        JpegEncoder::new_with_quality(&mut bytes, 98)
+            .encode_image(&rgb)
+            .unwrap();
+        let page_id = 3 + p * 3;
+        let content_id = page_id + 1;
+        let img_id = page_id + 2;
+        let page_ref = format!("{page_id} 0 R");
+        let content_ref = format!("{content_id} 0 R");
+        let img_ref = format!("{img_id} 0 R");
+        kids.push(Value::String(page_ref.clone()));
+        objects.insert(
+            format!("obj:{page_ref}"),
+            json!({"value":{"/Type":"/Page","/Parent":"2 0 R","/MediaBox":[0,0,612,792],"/Contents":content_ref,"/Resources":{"/XObject":{"/I":img_ref}}}}),
+        );
+        objects.insert(
+            format!("obj:{content_ref}"),
+            json!({"stream":{"dict":{},"data":STANDARD.encode("q 612 0 0 792 0 0 cm /I Do Q\n")}}),
+        );
+        objects.insert(
+            format!("obj:{img_ref}"),
+            json!({"stream":{"dict":{"/Subtype":"/Image","/Type":"/XObject","/Filter":"/DCTDecode","/BitsPerComponent":8,"/ColorSpace":"/DeviceRGB","/Width":700,"/Height":900},"data":STANDARD.encode(&bytes)}}),
+        );
+    }
+    let last = 2 + pages * 3;
+    objects.insert(
+        "obj:1 0 R".into(),
+        json!({"value":{"/Type":"/Catalog","/Pages":"2 0 R"}}),
+    );
+    objects.insert(
+        "obj:2 0 R".into(),
+        json!({"value":{"/Type":"/Pages","/Count":pages,"/Kids":kids}}),
+    );
+    objects.insert(
+        "trailer".into(),
+        json!({"value":{"/Root":"1 0 R","/Size":last + 1}}),
+    );
+    let jsonfile = dir.path().join("multi.json");
+    let file = dir.path().join("multi.pdf");
+    fs::write(
+        &jsonfile,
+        json!({"qpdf":[{"jsonversion":2,"pdfversion":"1.6"},objects]}).to_string(),
+    )
+    .unwrap();
+    assert!(
+        Command::new(engine())
+            .arg("--json-input")
+            .arg(jsonfile)
+            .arg(&file)
+            .status()
+            .unwrap()
+            .success()
+    );
+
+    let c = AtomicBool::new(false);
+    let plan = Rotation::default();
+    let doc = Document::open(engine(), file, &c).unwrap();
+    let analysis = doc.analyze(&c).unwrap();
+    assert_eq!(analysis.eligible, pages as usize);
+
+    let detail = doc
+        .prepare(
+            Task::Compress {
+                profile: Profile::Detail,
+            },
+            &plan,
+            &c,
+            |_| {},
+        )
+        .unwrap();
+    let balanced = doc
+        .prepare(
+            Task::Compress {
+                profile: Profile::Balanced,
+            },
+            &plan,
+            &c,
+            |_| {},
+        )
+        .unwrap();
+    let compact = doc
+        .prepare(
+            Task::Compress {
+                profile: Profile::Compact,
+            },
+            &plan,
+            &c,
+            |_| {},
+        )
+        .unwrap();
+    assert!(compact.pdf.bytes < balanced.pdf.bytes && balanced.pdf.bytes < detail.pdf.bytes);
+
+    let fit_detail = doc
+        .prepare(
+            Task::Target {
+                bytes: detail.pdf.bytes,
+            },
+            &plan,
+            &c,
+            |_| {},
+        )
+        .unwrap();
+    assert_eq!(fit_detail.profile, Some(Profile::Detail));
+
+    let fit_balanced = doc
+        .prepare(
+            Task::Target {
+                bytes: balanced.pdf.bytes,
+            },
+            &plan,
+            &c,
+            |_| {},
+        )
+        .unwrap();
+    assert_eq!(fit_balanced.profile, Some(Profile::Balanced));
+
+    let unreachable = doc
+        .prepare(Task::Target { bytes: 1 }, &plan, &c, |_| {})
+        .unwrap();
+    assert_eq!(unreachable.profile, Some(Profile::Compact));
+    assert_eq!(unreachable.pdf.bytes, compact.pdf.bytes);
+
+    let cancelled = doc.prepare(
+        Task::Compress {
+            profile: Profile::Balanced,
+        },
+        &plan,
+        &c,
+        |stage| {
+            if stage.contains("Image 2") {
+                c.store(true, Ordering::Relaxed);
+            }
+        },
+    );
+    assert_eq!(cancelled.err().unwrap(), "Cancelled");
+}

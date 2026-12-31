@@ -43,6 +43,53 @@ fn incomplete_installation_is_unavailable() {
 }
 
 #[test]
+fn recognizer_can_run_concurrently_and_commit_in_order() {
+    let tmp = tempfile::tempdir().unwrap();
+    let fake_bin = tmp.path().join("tesseract");
+    std::fs::write(&fake_bin, []).unwrap();
+    std::fs::write(tmp.path().join("eng.traineddata"), []).unwrap();
+    // Minimal valid TrueType file stub isn't needed for Existing pages, but
+    // start_ocr reads pdf.ttf raw bytes into the embedded font stream.
+    std::fs::write(tmp.path().join("pdf.ttf"), b"ttf").unwrap();
+    let engine = Engine {
+        binary: fake_bin,
+        data: tmp.path().into(),
+    };
+    let c = AtomicBool::new(false);
+    let sample = include_bytes!("../../../apps/desktop/public/alpine.pdf");
+    let doc = Document::sample(bin(), sample, &c).unwrap();
+    let mut job = doc.start_ocr(engine, Rotation::default(), &c).unwrap();
+    let recognizer = job.recognizer();
+    // Recognize pages out of order concurrently, then commit in order.
+    let (p2, p1) = std::thread::scope(|s| {
+        let a = s.spawn(|| {
+            recognizer
+                .recognize(&doc, 2, Input::Existing, &c)
+                .unwrap()
+                .unwrap()
+        });
+        let b = s.spawn(|| {
+            recognizer
+                .recognize(&doc, 1, Input::Existing, &c)
+                .unwrap()
+                .unwrap()
+        });
+        (a.join().unwrap(), b.join().unwrap())
+    });
+    job.commit(&doc, p1, &c).unwrap();
+    job.commit(&doc, p2, &c).unwrap();
+    // Out-of-order commit is still refused.
+    let p1_again = recognizer
+        .recognize(&doc, 1, Input::Existing, &c)
+        .unwrap()
+        .unwrap();
+    assert!(job.commit(&doc, p1_again, &c).is_err());
+    let (output, summary) = job.finish(&doc, &c).unwrap();
+    assert!(output.is_none());
+    assert_eq!(summary.existing, vec![1, 2]);
+}
+
+#[test]
 #[ignore = "Run with Tesseract and generated scan fixtures"]
 fn benchmark() {
     let tmp = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../tmp");
