@@ -82,7 +82,9 @@ pub fn assemble(inputs: &Inputs, pages: &[Page], dest: &Path, cancel: &AtomicBoo
         let mut arg = OsStr::new("@").to_os_string();
         arg.push(args.path());
         run(
-            cmd.args(["--empty", "--pages"]).arg(arg).arg(path),
+            cmd.args(["--decode-level=none", "--empty", "--pages"])
+                .arg(arg)
+                .arg(path),
             1024,
             cancel,
             3600,

@@ -617,9 +617,18 @@ impl Prepared {
         self.pdf.unchanged()?;
         source.export(dest, cancel, |path| {
             check_destination_space(path, self.pdf.bytes)?;
+            check(cancel)?;
+            if self.pdf.bytes <= 64 << 20 {
+                let copied = fs::copy(&self.pdf.path, path).map_err(|_| WRITE_ERROR)?;
+                self.pdf.unchanged()?;
+                if copied != self.pdf.bytes {
+                    return Err(WRITE_ERROR.into());
+                }
+                return Ok(());
+            }
             let mut input = File::open(&self.pdf.path).map_err(|_| WRITE_ERROR)?;
             let mut output = File::create(path).map_err(|_| WRITE_ERROR)?;
-            let mut buf = vec![0; 1 << 20];
+            let mut buf = vec![0; 4 << 20];
             loop {
                 check(cancel)?;
                 let n = input.read(&mut buf).map_err(|_| WRITE_ERROR)?;

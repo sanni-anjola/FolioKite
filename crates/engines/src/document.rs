@@ -102,6 +102,7 @@ fn execute(
         output.take(limit + 1).read_to_end(&mut buf).map(|_| buf)
     });
     let start = Instant::now();
+    let mut pause = Duration::from_micros(250);
     loop {
         if cancel.load(Ordering::Relaxed) || start.elapsed().as_secs() >= timeout {
             let _ = child.kill();
@@ -127,7 +128,10 @@ fn execute(
                 }
                 return Ok((status, buf));
             }
-            Ok(None) => thread::sleep(Duration::from_millis(6)),
+            Ok(None) => {
+                thread::sleep(pause);
+                pause = (pause * 2).min(Duration::from_millis(6));
+            }
             Err(_) => {
                 let _ = child.kill();
                 let _ = child.wait();
@@ -321,7 +325,7 @@ impl Document {
             let mut cmd = self.qpdf();
             let _args = self.rotations(&mut cmd, plan)?;
             run(
-                cmd.arg(&self.path).arg(path),
+                cmd.arg("--decode-level=none").arg(&self.path).arg(path),
                 1024,
                 cancel,
                 3600,
