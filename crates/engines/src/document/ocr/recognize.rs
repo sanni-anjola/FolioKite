@@ -130,7 +130,7 @@ use std::sync::atomic::AtomicU64;
 
 static ATTEMPT_ID: AtomicU64 = AtomicU64::new(1);
 
-impl Job {
+impl Recognizer {
     fn attempt(
         &self,
         gray: &GrayImage,
@@ -142,7 +142,7 @@ impl Job {
         check(cancel)?;
         let (w, h) = gray.dimensions();
         let id = ATTEMPT_ID.fetch_add(1, Ordering::Relaxed);
-        let path = self.scratch.path().join(format!("page-{id}.pgm"));
+        let path = self.scratch_dir.join(format!("page-{id}.pgm"));
         let mut file = File::create(&path).map_err(|_| WRITE_ERROR)?;
         write!(file, "P5\n{w} {h}\n255\n")
             .and_then(|_| file.write_all(gray.as_raw()))

@@ -47,7 +47,7 @@ struct Session {
     locked: Mutex<Option<pages::Challenge>>,
     next: AtomicU64,
     docs: desk::Desk<Document, Prepared>,
-    ocr: Mutex<Option<Arc<Mutex<ocr::Active>>>>,
+    ocr: Mutex<Option<Arc<ocr::Active>>>,
     redaction: Mutex<Option<Arc<Mutex<redact::Active>>>>,
     images: Mutex<Option<Batch>>,
     dropped: Mutex<Vec<PathBuf>>,
