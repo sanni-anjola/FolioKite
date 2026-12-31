@@ -347,7 +347,7 @@ impl Job {
         } else {
             DynamicImage::ImageRgb8(image)
         };
-        let mut flat = ZlibEncoder::new(Vec::new(), Compression::fast());
+        let mut flat = ZlibEncoder::new(Vec::new(), Compression::default());
         flat.write_all(image.as_bytes()).map_err(|_| WRITE_ERROR)?;
         let flat = flat.finish().map_err(|_| WRITE_ERROR)?;
         check(cancel)?;

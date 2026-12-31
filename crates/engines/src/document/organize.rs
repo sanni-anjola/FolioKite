@@ -292,23 +292,21 @@ impl Document {
     pub fn for_render(&self, n: u32, cancel: &AtomicBool) -> Result<Vec<u8>> {
         self.editable()?;
         let fragment = self.preview(n, cancel)?;
-        let safe = match self.render_images_safe.get().copied() {
-            Some(v) => Some(v),
-            None => {
-                let cached = self
-                    .metadata_cache
-                    .lock()
-                    .unwrap_or_else(|e| e.into_inner())
-                    .clone();
-                let meta = match cached {
-                    Some(m) => Some(m),
-                    None if self.pages > 1 && self.bytes <= 32 << 20 => self.metadata(cancel).ok(),
-                    None => None,
-                };
-                meta.map(|m| *self.render_images_safe.get_or_init(|| images_within_limit(&m)))
+        // One look at a whole document saves a look at every page. When its
+        // structure is too large for that, check the pages one by one.
+        let safe = match self.render_images_safe.get() {
+            Some(safe) => *safe,
+            None if self.pages > 1 => {
+                let read = self.metadata_within(optimize::SMALL, cancel);
+                if cancel.load(Ordering::Relaxed) {
+                    return Err("Cancelled".into());
+                }
+                let safe = read.is_ok_and(|meta| images_within_limit(&meta));
+                *self.render_images_safe.get_or_init(|| safe)
             }
+            None => false,
         };
-        if safe == Some(true) {
+        if safe {
             return Ok(fragment);
         }
         let mut file = workspace::file().map_err(|_| WRITE_ERROR)?;
@@ -328,5 +326,54 @@ impl Document {
             return Err(msg.into());
         }
         Ok(fragment)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Two empty pages, and a string of this length that nothing uses.
+    fn pdf(padding: usize) -> Vec<u8> {
+        let mut data = b"%PDF-1.7\n".to_vec();
+        let mut table = String::from("xref\n0 6\n0000000000 65535 f \n");
+        for (i, body) in [
+            "<< /Type /Catalog /Pages 2 0 R /Unused 5 0 R >>".into(),
+            "<< /Type /Pages /Count 2 /Kids [3 0 R 4 0 R] >>".into(),
+            "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] >>".into(),
+            "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] >>".into(),
+            format!("({})", "a".repeat(padding)),
+        ]
+        .iter()
+        .enumerate()
+        {
+            table += &format!("{:010} 00000 n \n", data.len());
+            data.extend_from_slice(format!("{} 0 obj\n{body}\nendobj\n", i + 1).as_bytes());
+        }
+        let start = data.len();
+        table += &format!("trailer\n<< /Root 1 0 R /Size 6 >>\nstartxref\n{start}\n%%EOF\n");
+        data.extend_from_slice(table.as_bytes());
+        data
+    }
+
+    #[test]
+    fn a_huge_structure_is_not_kept_in_memory() {
+        let cancel = AtomicBool::new(false);
+        let engine: PathBuf = std::env::var_os("QPDF")
+            .unwrap_or_else(|| "qpdf".into())
+            .into();
+        for (padding, small) in [(10, true), (optimize::SMALL as usize, false)] {
+            let doc = Document::sample(engine.clone(), &pdf(padding), &cancel).unwrap();
+            for page in 1..=2 {
+                assert!(!doc.for_render(page, &cancel).unwrap().is_empty());
+                assert_eq!(doc.render_images_safe.get(), Some(&small));
+            }
+            // Tools can still read it, but only a small one stays.
+            assert_eq!(
+                doc.metadata(&cancel).unwrap()["pages"][1]["pageposfrom1"],
+                2
+            );
+            assert_eq!(doc.metadata_cache.lock().unwrap().is_some(), small);
+        }
     }
 }

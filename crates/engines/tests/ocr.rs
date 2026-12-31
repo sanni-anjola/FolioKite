@@ -62,8 +62,18 @@ fn recognizer_can_run_concurrently_and_commit_in_order() {
     let recognizer = job.recognizer();
     // Recognize pages out of order concurrently, then commit in order.
     let (p2, p1) = std::thread::scope(|s| {
-        let a = s.spawn(|| recognizer.recognize(&doc, 2, Input::Existing, &c).unwrap().unwrap());
-        let b = s.spawn(|| recognizer.recognize(&doc, 1, Input::Existing, &c).unwrap().unwrap());
+        let a = s.spawn(|| {
+            recognizer
+                .recognize(&doc, 2, Input::Existing, &c)
+                .unwrap()
+                .unwrap()
+        });
+        let b = s.spawn(|| {
+            recognizer
+                .recognize(&doc, 1, Input::Existing, &c)
+                .unwrap()
+                .unwrap()
+        });
         (a.join().unwrap(), b.join().unwrap())
     });
     job.commit(&doc, p1, &c).unwrap();

@@ -235,8 +235,10 @@ impl Recognizer {
         // text metrics. Rerun upright so the text matrix follows the scan.
         if best.vertical() {
             let (cw, ccw) = thread::scope(|scope| {
-                let a = scope.spawn(|| self.attempt(&imageops::rotate90(&gray), dpi, 1, "3", cancel));
-                let b = scope.spawn(|| self.attempt(&imageops::rotate270(&gray), dpi, 3, "3", cancel));
+                let a =
+                    scope.spawn(|| self.attempt(&imageops::rotate90(&gray), dpi, 1, "3", cancel));
+                let b =
+                    scope.spawn(|| self.attempt(&imageops::rotate270(&gray), dpi, 3, "3", cancel));
                 (
                     a.join().unwrap_or_else(|_| Err(OCR_ERROR.into())),
                     b.join().unwrap_or_else(|_| Err(OCR_ERROR.into())),

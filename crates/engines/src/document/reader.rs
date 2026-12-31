@@ -34,12 +34,13 @@ fn objects(source: &SourceFile, references: &[&Value], cancel: &AtomicBool) -> R
         return Ok(references.iter().map(|r| (*r).clone()).collect());
     }
     let raw = source.read(&mut cmd, 2 << 20, cancel, 30, INVALID)?;
-    let mut json: Value = serde_json::from_slice(&raw).map_err(|_| INVALID)?;
+    let json: Value = serde_json::from_slice(&raw).map_err(|_| INVALID)?;
+    // Two keys can point to the same object, so leave it for the next one.
     Ok(references
         .iter()
         .zip(refs)
         .map(|(r, s)| match s {
-            Some(s) => json["qpdf"][1][format!("obj:{s}")]["value"].take(),
+            Some(s) => json["qpdf"][1][format!("obj:{s}")]["value"].clone(),
             None => (*r).clone(),
         })
         .collect())
@@ -170,9 +171,7 @@ pub(super) fn inspect(
             let mut resolved = objects(source, &[&root["/Names"], &root["/OpenAction"]], cancel)?;
             let open_action = resolved.pop().unwrap();
             let names = resolved.pop().unwrap();
-            if !names["/JavaScript"].is_null()
-                || !root["/AA"].is_null()
-                || !harmless(&open_action)
+            if !names["/JavaScript"].is_null() || !root["/AA"].is_null() || !harmless(&open_action)
             {
                 forms::ACTIVE
             } else {

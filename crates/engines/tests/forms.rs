@@ -362,3 +362,37 @@ fn comb_characters_sit_in_equal_cells() {
     }
     assert!(starts[0] > 0. && starts[3] < 233.);
 }
+
+/// Both lists may point to the same object. The second one must not come back
+/// empty, or a form that calculates totals would look safe to fill.
+#[test]
+fn a_calculation_order_shared_with_the_fields_is_noticed() {
+    let mut data = b"%PDF-1.7\n".to_vec();
+    let mut places = vec![];
+    for (i, body) in [
+        "<< /Type /Catalog /Pages 2 0 R /AcroForm << /Fields 5 0 R /CO 5 0 R >> >>",
+        "<< /Type /Pages /Count 1 /Kids [3 0 R] >>",
+        "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Annots [4 0 R] >>",
+        "<< /Type /Annot /Subtype /Widget /FT /Tx /T (total) /V (1) /Rect [72 700 200 720] /P 3 0 R /F 4 >>",
+        "[4 0 R]",
+    ]
+    .iter()
+    .enumerate()
+    {
+        places.push(data.len());
+        data.extend_from_slice(format!("{} 0 obj\n{body}\nendobj\n", i + 1).as_bytes());
+    }
+    let start = data.len();
+    let mut end = String::from("xref\n0 6\n0000000000 65535 f \n");
+    for at in places {
+        end += &format!("{at:010} 00000 n \n");
+    }
+    end += &format!("trailer\n<< /Root 1 0 R /Size 6 >>\nstartxref\n{start}\n%%EOF\n");
+    data.extend_from_slice(end.as_bytes());
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("total.pdf");
+    fs::write(&path, data).unwrap();
+    let doc = Document::open_reader(engine(), path, &AtomicBool::new(false)).unwrap();
+    assert!(doc.form.is_none());
+    assert!(doc.read_only.unwrap().contains("calculations"));
+}

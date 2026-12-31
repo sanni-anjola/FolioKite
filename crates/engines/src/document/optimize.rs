@@ -14,6 +14,10 @@ use std::{collections::HashSet, io::Cursor, sync::Arc};
 pub(super) mod crop;
 pub(super) mod resize;
 const COMPLEX: &str = "This PDF is too complex for this tool. You can still view and rotate it.";
+/// JSON that is cheap to keep in memory while a document is open. A thousand
+/// pages of text take less than a quarter of this. Parsed, it takes several
+/// times as much, so larger ones are read again when a tool needs them.
+pub(super) const SMALL: u64 = 4 << 20;
 const SPACE: &str = "There isn’t enough temporary disk space. Free some space and try again.";
 const NO_GAIN: &str = "This setting couldn’t make the PDF smaller. Your original is unchanged.";
 const OPTIMIZE: [&str; 3] = [
@@ -411,10 +415,7 @@ fn encode_images(
     cancel: &AtomicBool,
     stage: &impl Fn(&str),
 ) -> Result<Vec<Vec<EncodedImage>>> {
-    use std::sync::{
-        atomic::AtomicUsize,
-        mpsc,
-    };
+    use std::sync::{atomic::AtomicUsize, mpsc};
     let mut out: Vec<Vec<EncodedImage>> = (0..profiles.len()).map(|_| Vec::new()).collect();
     if pics.is_empty() {
         return Ok(out);
@@ -471,7 +472,11 @@ fn encode_images(
                         out[p_idx].push(entry);
                     }
                     done += 1;
-                    stage(&format!("{label} · Image {} of {}", done.min(pics.len()), pics.len()));
+                    stage(&format!(
+                        "{label} · Image {} of {}",
+                        done.min(pics.len()),
+                        pics.len()
+                    ));
                     if cancel.load(Ordering::Relaxed) {
                         failed.store(true, Ordering::Relaxed);
                         error = Some("Cancelled".into());
@@ -517,6 +522,12 @@ fn build_image_updates(meta: &Value, pics: &[Picture], encoded: &[EncodedImage])
 
 impl Document {
     pub(super) fn metadata(&self, cancel: &AtomicBool) -> Result<Arc<Value>> {
+        self.metadata_within(192 << 20, cancel)
+    }
+
+    /// The same, but gives up when the structure takes more than `limit` bytes
+    /// of JSON. qpdf stops as soon as its output is no longer read.
+    pub(super) fn metadata_within(&self, limit: u64, cancel: &AtomicBool) -> Result<Arc<Value>> {
         self.unchanged()?;
         check(cancel)?;
         if let Some(cached) = self
@@ -531,18 +542,18 @@ impl Document {
             self.qpdf()
                 .args(["--json", "--json-key=qpdf", "--json-key=pages"])
                 .arg(&self.path),
-            192 << 20,
+            limit,
             cancel,
             120,
             COMPLEX,
         )?;
-        let raw_len = buf.len();
+        let small = buf.len() as u64 <= SMALL;
         let meta = Arc::new(parse(&buf)?);
         drop(buf);
         if meta["pages"].as_array().ok_or(INVALID)?.len() != self.pages as usize {
             return Err(INVALID.into());
         }
-        if raw_len <= 32 << 20 {
+        if small {
             *self
                 .metadata_cache
                 .lock()
@@ -700,53 +711,50 @@ impl Document {
         let layout = matches!(task, Task::Resize { .. } | Task::Crop(_) | Task::Number(_));
         let mut best = None;
         let mut smallest = self.bytes;
-        let mut run_pass = |pass: usize,
-                            profile: Profile,
-                            updates: &Value,
-                            dir: &Path|
-         -> Result<Option<u64>> {
-            stage(if layout {
-                "Writing the new pages"
-            } else {
-                match profile {
-                    Profile::Lossless => "Optimizing PDF structure",
-                    _ => "Writing compressed PDF",
+        let mut run_pass =
+            |pass: usize, profile: Profile, updates: &Value, dir: &Path| -> Result<Option<u64>> {
+                stage(if layout {
+                    "Writing the new pages"
+                } else {
+                    match profile {
+                        Profile::Lossless => "Optimizing PDF structure",
+                        _ => "Writing compressed PDF",
+                    }
+                });
+                let path = root.join(format!("{pass}.pdf"));
+                let mut cmd = self.qpdf();
+                let _args = self.rotations(&mut cmd, rotation)?;
+                if !updates.as_object().unwrap().is_empty() {
+                    let patch = dir.join(format!("patch-{pass}.json"));
+                    let out = File::create(&patch).map_err(|_| SPACE)?;
+                    serde_json::to_writer(out, &json!({"qpdf":[meta["qpdf"][0],updates]}))
+                        .map_err(|_| SPACE)?;
+                    let mut arg = OsStr::new("--update-from-json=").to_os_string();
+                    arg.push(patch);
+                    cmd.arg(arg);
                 }
-            });
-            let path = root.join(format!("{pass}.pdf"));
-            let mut cmd = self.qpdf();
-            let _args = self.rotations(&mut cmd, rotation)?;
-            if !updates.as_object().unwrap().is_empty() {
-                let patch = dir.join(format!("patch-{pass}.json"));
-                let out = File::create(&patch).map_err(|_| SPACE)?;
-                serde_json::to_writer(out, &json!({"qpdf":[meta["qpdf"][0],updates]}))
-                    .map_err(|_| SPACE)?;
-                let mut arg = OsStr::new("--update-from-json=").to_os_string();
-                arg.push(patch);
-                cmd.arg(arg);
-            }
-            space(root, self.bytes)?;
-            cmd.args(OPTIMIZE);
-            run(
-                cmd.arg(&self.path).arg(&path),
-                1024,
-                cancel,
-                3600,
-                WRITE_ERROR,
-            )?;
-            let size = fs::metadata(&path).map_err(|_| WRITE_ERROR)?.len();
-            if !layout && size >= smallest {
-                fs::remove_file(path).map_err(|_| WRITE_ERROR)?;
-                return Ok(None);
-            }
-            stage("Checking every page");
-            self.validate(&path, cancel)?;
-            if let Some((old, _)) = best.replace((path, profile)) {
-                fs::remove_file(old).map_err(|_| WRITE_ERROR)?;
-            }
-            smallest = size;
-            Ok(Some(size))
-        };
+                space(root, self.bytes)?;
+                cmd.args(OPTIMIZE);
+                run(
+                    cmd.arg(&self.path).arg(&path),
+                    1024,
+                    cancel,
+                    3600,
+                    WRITE_ERROR,
+                )?;
+                let size = fs::metadata(&path).map_err(|_| WRITE_ERROR)?.len();
+                if !layout && size >= smallest {
+                    fs::remove_file(path).map_err(|_| WRITE_ERROR)?;
+                    return Ok(None);
+                }
+                stage("Checking every page");
+                self.validate(&path, cancel)?;
+                if let Some((old, _)) = best.replace((path, profile)) {
+                    fs::remove_file(old).map_err(|_| WRITE_ERROR)?;
+                }
+                smallest = size;
+                Ok(Some(size))
+            };
 
         if matches!(task, Task::Target { .. }) && !pics.is_empty() {
             let max = limit.unwrap();
@@ -875,7 +883,12 @@ impl Prepared {
                 if copied != self.pdf.bytes {
                     return Err(WRITE_ERROR.into());
                 }
-                return Ok(());
+                // macOS also copies the time at which the result was prepared.
+                return File::options()
+                    .write(true)
+                    .open(path)
+                    .and_then(|file| file.set_modified(SystemTime::now()))
+                    .map_err(|_| WRITE_ERROR.into());
             }
             let mut input = File::open(&self.pdf.path).map_err(|_| WRITE_ERROR)?;
             let mut output = File::create(path).map_err(|_| WRITE_ERROR)?;

@@ -62,7 +62,10 @@ pub struct PageResult {
 }
 enum PageKind {
     Existing,
-    Recognized { geometry: Geometry, reading: Reading },
+    Recognized {
+        geometry: Geometry,
+        reading: Reading,
+    },
 }
 
 pub struct Job {
@@ -286,7 +289,12 @@ impl Job {
         Arc::clone(&self.recognizer)
     }
 
-    pub fn commit(&mut self, doc: &Document, outcome: PageResult, cancel: &AtomicBool) -> Result<()> {
+    pub fn commit(
+        &mut self,
+        doc: &Document,
+        outcome: PageResult,
+        cancel: &AtomicBool,
+    ) -> Result<()> {
         check(cancel)?;
         doc.unchanged()?;
         let n = outcome.page;

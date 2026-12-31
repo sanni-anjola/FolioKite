@@ -138,7 +138,9 @@ fn split_preflight_and_interrupted_batch() {
             .collect::<Vec<_>>()
     );
     for n in 1..=6u32 {
-        let part = many_dir.path().join(format!("Alpine Journal-part-{n:04}.pdf"));
+        let part = many_dir
+            .path()
+            .join(format!("Alpine Journal-part-{n:04}.pdf"));
         let meta = inspect(&part);
         assert_eq!(meta["pages"].as_array().unwrap().len(), 1);
         assert_eq!(
