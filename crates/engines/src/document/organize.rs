@@ -207,9 +207,8 @@ pub fn split(
         batch.done += 1;
         return Ok(batch.status());
     }
-    let workers = thread::available_parallelism()
-        .map_or(2, usize::from)
-        .min(6)
+    let workers = (thread::available_parallelism().map_or(2, usize::from) / 2)
+        .clamp(1, 4)
         .min(groups.len());
     // Stage bounded waves in parallel and publish in order so progress,
     // cancellation, and partial-save reporting stay deterministic.

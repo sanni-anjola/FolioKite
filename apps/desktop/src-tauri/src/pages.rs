@@ -552,9 +552,8 @@ fn parallel_try<T: Sync, U: Send>(
     if items.len() == 1 {
         return Ok(vec![work(&items[0], 0)?]);
     }
-    let workers = std::thread::available_parallelism()
-        .map_or(2, usize::from)
-        .min(6)
+    let workers = (std::thread::available_parallelism().map_or(2, usize::from) / 2)
+        .clamp(1, 4)
         .min(items.len());
     let next = AtomicUsize::new(0);
     let done = AtomicUsize::new(0);

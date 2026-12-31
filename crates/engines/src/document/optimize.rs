@@ -1,11 +1,11 @@
 //! qpdf JSON carries dictionaries and references only. Image data goes through
 //! one bounded pipe at a time, then disk-backed stream replacements.
 use super::*;
+use fast_image_resize::{self as fir, PixelType};
 use foliokite_core::{Profile, estimate_scan};
 use image::{
     DynamicImage, GrayImage, ImageDecoder, RgbImage,
     codecs::jpeg::{JpegDecoder, JpegEncoder},
-    imageops::FilterType,
 };
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -272,13 +272,6 @@ impl Picture {
             Profile::Balanced => (2000, 84),
             Profile::Compact => (1320, 72),
         };
-        let scaled;
-        let img = if self.width.max(self.height) > edge {
-            scaled = src.resize(edge, edge, FilterType::Triangle);
-            &scaled
-        } else {
-            src
-        };
         // DynamicImage implements GenericImageView with RGBA pixels even
         // for grayscale buffers. Preserve the PDF's exact channel count.
         let expected = if self.gray {
@@ -286,19 +279,38 @@ impl Picture {
         } else {
             image::ColorType::Rgb8
         };
-        if img.color() != expected {
+        if src.color() != expected {
             return None;
         }
+        let (w, h) = (src.width(), src.height());
+        let resized;
+        let (pixels, out_w, out_h) = if w.max(h) > edge {
+            let ratio = f64::from(edge) / f64::from(w.max(h));
+            let nw = ((f64::from(w) * ratio).round() as u32).max(1);
+            let nh = ((f64::from(h) * ratio).round() as u32).max(1);
+            let pixel_type = if self.gray {
+                PixelType::U8
+            } else {
+                PixelType::U8x3
+            };
+            let src_view = fir::images::ImageRef::new(w, h, src.as_bytes(), pixel_type).ok()?;
+            let mut dst = fir::images::Image::new(nw, nh, pixel_type);
+            let options = fir::ResizeOptions::new()
+                .resize_alg(fir::ResizeAlg::Convolution(fir::FilterType::Bilinear));
+            fir::Resizer::new()
+                .resize(&src_view, &mut dst, &options)
+                .ok()?;
+            resized = dst.into_vec();
+            (resized.as_slice(), nw, nh)
+        } else {
+            (src.as_bytes(), w, h)
+        };
         let mut bytes = Vec::new();
         JpegEncoder::new_with_quality(&mut bytes, quality)
-            .encode(img.as_bytes(), img.width(), img.height(), expected.into())
+            .encode(pixels, out_w, out_h, expected.into())
             .ok()?;
         // Never trade quality for a negligible saving on an individual image.
-        ((bytes.len() as u64) * 100 < self.length * 95).then_some((
-            bytes,
-            img.width(),
-            img.height(),
-        ))
+        ((bytes.len() as u64) * 100 < self.length * 95).then_some((bytes, out_w, out_h))
     }
 }
 
@@ -419,9 +431,8 @@ fn encode_images(
     check(cancel)?;
     stage(&format!("{label} · Image 1 of {}", pics.len()));
     check(cancel)?;
-    let workers = thread::available_parallelism()
-        .map_or(2, usize::from)
-        .min(8)
+    let workers = (thread::available_parallelism().map_or(2, usize::from) / 2)
+        .clamp(1, 4)
         .min(pics.len());
     let next = AtomicUsize::new(0);
     let failed = AtomicBool::new(false);
