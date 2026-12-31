@@ -253,11 +253,47 @@ impl Document {
             return Err("Invalid PDF byte range.".into());
         }
         self.unchanged()?;
-        let mut file = File::open(&self.path).map_err(|_| CHANGED)?;
         let mut data = vec![0; length as usize];
-        file.seek(SeekFrom::Start(offset))
-            .and_then(|_| file.read_exact(&mut data))
-            .map_err(|_| CHANGED)?;
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::FileExt;
+            let file = match self.file_handle.get() {
+                Some(file) => file,
+                None => {
+                    let opened = File::open(&self.path).map_err(|_| CHANGED)?;
+                    self.file_handle.get_or_init(|| opened)
+                }
+            };
+            file.read_exact_at(&mut data, offset).map_err(|_| CHANGED)?;
+        }
+        #[cfg(windows)]
+        {
+            use std::os::windows::fs::FileExt;
+            let file = match self.file_handle.get() {
+                Some(file) => file,
+                None => {
+                    let opened = File::open(&self.path).map_err(|_| CHANGED)?;
+                    self.file_handle.get_or_init(|| opened)
+                }
+            };
+            let mut filled = 0;
+            while filled < data.len() {
+                let n = file
+                    .seek_read(&mut data[filled..], offset + filled as u64)
+                    .map_err(|_| CHANGED)?;
+                if n == 0 {
+                    return Err(CHANGED.into());
+                }
+                filled += n;
+            }
+        }
+        #[cfg(not(any(unix, windows)))]
+        {
+            let mut file = File::open(&self.path).map_err(|_| CHANGED)?;
+            file.seek(SeekFrom::Start(offset))
+                .and_then(|_| file.read_exact(&mut data))
+                .map_err(|_| CHANGED)?;
+        }
         self.unchanged()?;
         Ok(data)
     }

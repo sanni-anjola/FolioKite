@@ -8,7 +8,7 @@ use std::{
     path::{Path, PathBuf},
     process::{Command, Stdio},
     sync::{
-        Arc, Mutex,
+        Arc, Mutex, OnceLock,
         atomic::{AtomicBool, Ordering},
     },
     thread,
@@ -179,6 +179,7 @@ pub struct Document {
     _workspace: Option<tempfile::TempDir>,
     image: Option<(PathBuf, u64, SystemTime)>,
     metadata_cache: Mutex<Option<Arc<serde_json::Value>>>,
+    file_handle: OnceLock<File>,
 }
 
 impl Document {
@@ -207,6 +208,7 @@ impl Document {
             _workspace: None,
             image: None,
             metadata_cache: Mutex::new(None),
+            file_handle: OnceLock::new(),
         })
     }
     pub fn sample(engine: PathBuf, data: &[u8], cancel: &AtomicBool) -> Result<Self> {
@@ -291,6 +293,7 @@ impl Document {
             _workspace: None,
             image: None,
             metadata_cache: Mutex::new(None),
+            file_handle: OnceLock::new(),
         };
         doc.unchanged()?;
         Ok(doc)
